@@ -1,1 +1,0 @@
-# GymSlot Allocation Service

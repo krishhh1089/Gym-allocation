@@ -1,1 +1,0 @@
-# Slot Service Tests

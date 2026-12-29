@@ -1,0 +1,26 @@
+# Use only behind a TLS edge proxy on this host that overwrites X-Real-IP.
+services:
+  identity:
+    ports: !reset []
+  student:
+    ports: !reset []
+  slot:
+    ports: !reset []
+  allocation:
+    ports: !reset []
+  attendance:
+    ports: !reset []
+  notification:
+    ports: !reset []
+  complaint:
+    ports: !reset []
+  report:
+    ports: !reset []
+  gateway:
+    ports: !reset []
+  frontend:
+    volumes:
+      - ./infrastructure/edge.conf:/etc/nginx/conf.d/default.conf:ro
+    environment:
+      PUBLIC_ORIGIN: ${ORIGIN}
+    entrypoint: ["sh", "-ec", "case $$PUBLIC_ORIGIN in https://*) exec /docker-entrypoint.sh nginx -g 'daemon off;' ;; *) echo 'HTTPS origin required' >&2; exit 1 ;; esac"]

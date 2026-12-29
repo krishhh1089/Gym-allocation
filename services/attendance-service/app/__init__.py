@@ -1,1 +1,0 @@
-"""GymSlot Attendance Service package."""

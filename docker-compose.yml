@@ -1,204 +1,256 @@
+name: gymslot
+x-peer-verifiers: &verifiers
+  VERIFY_IDENTITY: ${VERIFY_IDENTITY:?run python tools/secure_env.py}
+  VERIFY_STUDENT: ${VERIFY_STUDENT:?run python tools/secure_env.py}
+  VERIFY_SLOT: ${VERIFY_SLOT:?run python tools/secure_env.py}
+  VERIFY_ALLOCATION: ${VERIFY_ALLOCATION:?run python tools/secure_env.py}
+  VERIFY_ATTENDANCE: ${VERIFY_ATTENDANCE:?run python tools/secure_env.py}
+  VERIFY_NOTIFICATION: ${VERIFY_NOTIFICATION:?run python tools/secure_env.py}
+  VERIFY_COMPLAINT: ${VERIFY_COMPLAINT:?run python tools/secure_env.py}
+  VERIFY_REPORT: ${VERIFY_REPORT:?run python tools/secure_env.py}
+  VERIFY_WORKER: ${VERIFY_WORKER:?run python tools/secure_env.py}
 services:
-
-  # ── Infrastructure ─────────────────────────────────────────────────────
-  postgres:
+  db:
     image: postgres:16
-    container_name: gym-postgres
-    restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-    ports:
-      - "${POSTGRES_PORT}:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run python configure.py}
+      IDENTITY_PASSWORD: ${IDENTITY_PASSWORD:?run python configure.py}
+      STUDENT_PASSWORD: ${STUDENT_PASSWORD:?run python configure.py}
+      SLOT_PASSWORD: ${SLOT_PASSWORD:?run python configure.py}
+      ALLOCATION_PASSWORD: ${ALLOCATION_PASSWORD:?run python configure.py}
+      ATTENDANCE_PASSWORD: ${ATTENDANCE_PASSWORD:?run python configure.py}
+      NOTIFICATION_PASSWORD: ${NOTIFICATION_PASSWORD:?run python configure.py}
+      COMPLAINT_PASSWORD: ${COMPLAINT_PASSWORD:?run python configure.py}
+      REPORT_PASSWORD: ${REPORT_PASSWORD:?run python configure.py}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./database/init:/docker-entrypoint-initdb.d
+      - pg:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 4s
+      retries: 30
   redis:
-    image: redis:7-alpine
-    container_name: gym-redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
-  # ── Microservices ──────────────────────────────────────────────────────
-  identity-service:
-    build: ./services/identity-service
-    container_name: gym-identity
-    restart: unless-stopped
-    env_file:
-      - .env
+    image: redis:7
     environment:
-      DATABASE_URL: ${IDENTITY_DB_URL}
-    ports:
-      - "8001:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
+      REDISCLI_AUTH: ${CACHE_PASSWORD:?run python tools/secure_env.py}
+    command: ["sh","-ec","umask 077; echo requirepass $$REDISCLI_AUTH > /tmp/redis.conf; exec redis-server /tmp/redis.conf"]
+    volumes: [cache:/data]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  student-service:
-    build: ./services/student-service
-    container_name: gym-student
-    restart: unless-stopped
-    env_file:
-      - .env
+      test: ["CMD","redis-cli","ping"]
+      interval: 4s
+      retries: 15
+  migrate:
+    build:
+      context: .
+      dockerfile: database/Dockerfile
+    depends_on:
+      db: {condition: service_healthy}
     environment:
-      DATABASE_URL: ${STUDENT_DB_URL}
-    ports:
-      - "8002:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  slot-service:
-    build: ./services/slot-service
-    container_name: gym-slot
-    restart: unless-stopped
-    env_file:
-      - .env
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      IDENTITY_PASSWORD: ${IDENTITY_PASSWORD:?run python tools/secure_env.py}
+      IDENTITY_API_PASSWORD: ${IDENTITY_API_PASSWORD:?run python tools/secure_env.py}
+      STUDENT_PASSWORD: ${STUDENT_PASSWORD:?run python tools/secure_env.py}
+      STUDENT_API_PASSWORD: ${STUDENT_API_PASSWORD:?run python tools/secure_env.py}
+      SLOT_PASSWORD: ${SLOT_PASSWORD:?run python tools/secure_env.py}
+      SLOT_API_PASSWORD: ${SLOT_API_PASSWORD:?run python tools/secure_env.py}
+      ALLOCATION_PASSWORD: ${ALLOCATION_PASSWORD:?run python tools/secure_env.py}
+      ALLOCATION_API_PASSWORD: ${ALLOCATION_API_PASSWORD:?run python tools/secure_env.py}
+      ATTENDANCE_PASSWORD: ${ATTENDANCE_PASSWORD:?run python tools/secure_env.py}
+      ATTENDANCE_API_PASSWORD: ${ATTENDANCE_API_PASSWORD:?run python tools/secure_env.py}
+      NOTIFICATION_PASSWORD: ${NOTIFICATION_PASSWORD:?run python tools/secure_env.py}
+      NOTIFICATION_API_PASSWORD: ${NOTIFICATION_API_PASSWORD:?run python tools/secure_env.py}
+      COMPLAINT_PASSWORD: ${COMPLAINT_PASSWORD:?run python tools/secure_env.py}
+      COMPLAINT_API_PASSWORD: ${COMPLAINT_API_PASSWORD:?run python tools/secure_env.py}
+      REPORT_PASSWORD: ${REPORT_PASSWORD:?run python tools/secure_env.py}
+      REPORT_API_PASSWORD: ${REPORT_API_PASSWORD:?run python tools/secure_env.py}
+  identity:
+    build:
+      context: .
+      dockerfile: services/identity-service/Dockerfile
+    restart: on-failure:5
     environment:
-      DATABASE_URL: ${SLOT_DB_URL}
-    ports:
-      - "8003:8000"
+      SERVICE: identity
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_IDENTITY}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      JWT_SECRET: ${JWT_SECRET}
+      DOMAIN: ${DOMAIN}
+      BOOTSTRAP_EMAIL: ${BOOTSTRAP_EMAIL}
+      GOOGLE_ID: ${GOOGLE_ID}
+      GOOGLE_SECRET: ${GOOGLE_SECRET}
+      PASSWORD: ${IDENTITY_API_PASSWORD}
     depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  allocation-service:
-    build: ./services/allocation-service
-    container_name: gym-allocation
-    restart: unless-stopped
-    env_file:
-      - .env
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8001:-8001}:8000"]
+  student:
+    build:
+      context: .
+      dockerfile: services/student-service/Dockerfile
+    restart: on-failure:5
     environment:
-      DATABASE_URL: ${ALLOCATION_DB_URL}
-    ports:
-      - "8004:8000"
+      SERVICE: student
+      DOMAIN: ${DOMAIN}
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_STUDENT}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      PHOTO_HOSTS: ${PHOTO_HOSTS:-srmap.edu.in}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${STUDENT_API_PASSWORD}
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  attendance-service:
-    build: ./services/attendance-service
-    container_name: gym-attendance
-    restart: unless-stopped
-    env_file:
-      - .env
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8002:-8002}:8000"]
+  slot:
+    build:
+      context: .
+      dockerfile: services/slot-service/Dockerfile
+    restart: on-failure:5
     environment:
-      DATABASE_URL: ${ATTENDANCE_DB_URL}
-    ports:
-      - "8005:8000"
+      SERVICE: slot
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_SLOT}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${SLOT_API_PASSWORD}
     depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  notification-service:
-    build: ./services/notification-service
-    container_name: gym-notification
-    restart: unless-stopped
-    env_file:
-      - .env
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8003:-8003}:8000"]
+  allocation:
+    build:
+      context: .
+      dockerfile: services/allocation-service/Dockerfile
+    restart: on-failure:5
     environment:
-      DATABASE_URL: ${NOTIFICATION_DB_URL}
-    ports:
-      - "8006:8000"
+      SERVICE: allocation
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_ALLOCATION}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${ALLOCATION_API_PASSWORD}
     depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  complaint-service:
-    build: ./services/complaint-service
-    container_name: gym-complaint
-    restart: unless-stopped
-    env_file:
-      - .env
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8004:-8004}:8000"]
+  attendance:
+    build:
+      context: .
+      dockerfile: services/attendance-service/Dockerfile
+    restart: on-failure:5
     environment:
-      DATABASE_URL: ${COMPLAINT_DB_URL}
-    ports:
-      - "8007:8000"
+      SERVICE: attendance
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_ATTENDANCE}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${ATTENDANCE_API_PASSWORD}
     depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  report-service:
-    build: ./services/report-service
-    container_name: gym-report
-    restart: unless-stopped
-    env_file:
-      - .env
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8005:-8005}:8000"]
+  notification:
+    build:
+      context: .
+      dockerfile: services/notification-service/Dockerfile
+    restart: on-failure:5
     environment:
-      DATABASE_URL: ${REPORT_DB_URL}
-    ports:
-      - "8008:8000"
+      SERVICE: notification
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_NOTIFICATION}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      SMTP_MODE: ${SMTP_MODE:-starttls}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_FROM: ${SMTP_FROM}
+      PASSWORD: ${NOTIFICATION_API_PASSWORD}
     depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ── Web Frontend (React 18 + Vite SPA) ─────────────────────────────────
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8006:-8006}:8000"]
+  complaint:
+    build:
+      context: .
+      dockerfile: services/complaint-service/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: complaint
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_COMPLAINT}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${COMPLAINT_API_PASSWORD}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8007:-8007}:8000"]
+  report:
+    build:
+      context: .
+      dockerfile: services/report-service/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: report
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_REPORT}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${REPORT_API_PASSWORD}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8008:-8008}:8000"]
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/api-gateway/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: gateway
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+    depends_on:
+      identity: {condition: service_healthy}
+      student: {condition: service_healthy}
+      slot: {condition: service_healthy}
+      allocation: {condition: service_healthy}
+      attendance: {condition: service_healthy}
+      notification: {condition: service_healthy}
+      complaint: {condition: service_healthy}
+      report: {condition: service_healthy}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8000:-8000}:8000"]
+  worker:
+    build:
+      context: .
+      dockerfile: workers/background-worker/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: worker
+      PEER_TOKEN: ${PEER_WORKER}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+    depends_on:
+      gateway: {condition: service_healthy}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
   frontend:
-    build: ./frontend
-    container_name: gym-frontend
-    restart: unless-stopped
-    ports:
-      - "3000:80"
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
-      interval: 15s
-      timeout: 3s
-      retries: 3
-
+    build: frontend
+    ports: ["127.0.0.1:${PORT_8080:-8080}:8080"]
+    depends_on: [gateway]
 volumes:
-  postgres_data:
+  pg:
+  cache:

@@ -1,0 +1,47 @@
+.registration {--pale:#e8f3e7}
+.reg-top,.reg-actions,.reg-line,.reg-check,.pick-grid label,.batch>p {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.reg-top,.reg-line {justify-content:space-between}
+.reg-top h3 {margin:0}
+.reg-top select {width:auto;max-width:100%;margin:0;font-size:14px}
+.reg-stats,.reg-steps,.pick-grid,.reg-fields {display:grid;gap:12px;margin:20px 0}
+.reg-stats {grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:30px}
+.reg-stats>div,.registration .batch,.registration.batch {background:white;border:1px solid var(--line);border-radius:17px;padding:clamp(16px,2vw,26px);margin:15px 0}
+.reg-stats>div {margin:0}
+.reg-stats>div:first-child {background:#124d40;color:#e0f8c2}
+.reg-stats strong {display:block;font-size:32px;margin-top:6px}
+.registration .batch h3 {margin:10px 0 18px}
+.batch>p,.reg-actions span,.reg-line {font-size:14px}
+.batch>p {margin:8px 0}
+.batch .meter-label {margin-top:20px}
+.batch progress {margin-bottom:16px}
+.batch details {padding:16px 0}
+.reg-line {padding:12px 0;border-bottom:1px solid var(--line)}
+.reg-line>span:first-of-type {margin-right:auto}
+.reg-actions {margin:16px 0 0}
+.registration .secondary {padding:10px 14px;font-size:13px}
+.registration .Open {background:#d7f3cf;color:#185039}
+.registration .Scheduled {background:#e3eeff;color:#345182}
+.reg-steps {grid-template-columns:repeat(3,1fr)}
+.reg-steps span {padding:12px 0;border-bottom:4px solid #e2ece4;color:#62776e;font-size:14px;font-weight:650}
+.reg-steps .done {color:#155244;border-color:#409774}
+.reg-fields,.pick-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.reg-fields {align-items:end}
+.registration label {text-transform:none;min-width:0}
+.registration input,.registration select {min-width:0;max-width:100%}
+.registration input[type=checkbox] {margin:0;width:19px;height:19px}
+.pick-grid label,.reg-check {border:1px solid var(--line);border-radius:11px;padding:14px;cursor:pointer}
+.pick-grid label:has(input:checked),.reg-check:has(input:checked) {background:var(--pale);border-color:#47916c}
+.pick-grid label:has(input:disabled) {opacity:.6;cursor:not-allowed}
+.pick-grid small {margin-top:4px;letter-spacing:.6px}
+.pick-grid {max-height:420px;overflow:auto}
+.reg-actions+small {margin-top:24px}
+.registration [role=alert] {color:#942c18;background:#fff0e9;padding:12px;border-radius:9px}
+@media(max-width:720px){
+ .reg-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .reg-stats>div {padding:12px}
+ .reg-top select {width:100%}
+ .reg-steps {gap:6px}
+ .reg-steps span {font-size:12px}
+ .registration button {padding:11px;font-size:13px}
+ .reg-line strong {width:100%}
+}

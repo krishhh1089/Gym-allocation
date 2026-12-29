@@ -1,1819 +1,1497 @@
-**# GymSlot — Complete Product Requirements Document (PRD)**
+# MASTER PROJECT PROMPT — GYMSLOT
 
+## 1. ROLE AND OBJECTIVE
 
+Act as a senior full-stack engineer, distributed systems architect, DevOps engineer, database architect, security engineer, and UI/UX designer.
 
-**## 1. Product Overview**
+Build a complete, production-oriented web application called **GymSlot — Gym Slot Allocation & Attendance Management Portal** for SRM University-AP.
 
+The application must digitize the university's gym operations, automate slot allocation, track student attendance, reward regular and punctual gym members, reclaim underutilized memberships, and allocate vacant slots fairly to new students.
 
+Do not build a simple demonstration application. Build a maintainable, secure, scalable, properly tested system with real backend functionality.
 
-**\*\*GymSlot\*\*** is a gym slot allocation, attendance tracking, and student management portal for SRM University-AP.
+If an existing repository is available, inspect it thoroughly before making changes. Preserve working functionality and continue from the existing implementation instead of unnecessarily rebuilding everything.
 
+---
 
+# 2. PROBLEM STATEMENT
 
-The application allows students to view their allocated gym and timing, check attendance, display a QR code for check-in, and apply to change their gym slot. Gym staff can scan student QR codes and record attendance. Sports administrators can manage gyms, slots, allocations, registration windows, attendance policies, and reports.
+University gyms have limited capacity and a large number of students requesting access.
 
+The current manual management approach creates problems such as:
 
+- Unfair slot allocation.
+- Students reserving slots but not attending regularly.
+- Overcrowding.
+- Manual attendance registers.
+- Unauthorized gym access.
+- Difficulty tracking punctuality and absences.
+- Poor utilization of available gym capacity.
+- Lack of transparency in membership allocation.
+- Difficulty managing student complaints.
+- Manual report preparation.
 
-**### Primary Objectives**
+GymSlot must solve these problems through a centralized digital platform.
 
+---
 
+# 3. TECHNOLOGY STACK
 
-\- Digitize gym slot allocation and management.
+## Frontend
 
-\- Allow students to apply for available gym slots, including transfers from an existing slot.
+- React 18
+- TypeScript
+- Vite
+- Tailwind CSS
+- Zustand for authentication and application state
+- TanStack Query for server-state management
+- Axios for API communication
+- React Router
+- Lucide icons
+- QR code generation and camera scanning libraries
 
-\- Simplify attendance recording through QR scanning.
+Use a pure React SPA. Do not introduce Next.js.
 
-\- Monitor attendance and enforce the approved absence policy.
+## Backend
 
-\- Give the Sports Department a centralized administrative dashboard.
+- Python 3.11+
+- FastAPI
+- SQLAlchemy 2.x asynchronous ORM
+- Pydantic
+- Alembic database migrations
+- HTTPX for inter-service REST communication
+- Uvicorn
 
-\- Preserve accurate allocation, attendance, and administrative history.
+## Database and Infrastructure
 
+- PostgreSQL 16
+- Redis 7
+- Docker
+- Docker Compose
+- Database-per-Service architecture
+- Persistent Docker volumes
+- Internal Docker networking
 
+## Authentication
 
-**### Scope Decisions**
+- Google OAuth 2.0 / OpenID Connect
+- JWT access tokens
+- Secure session management
+- Role-Based Access Control (RBAC)
+- SRM university email domain restriction
 
+## Testing
 
+- Pytest
+- HTTPX
+- PostgreSQL integration tests
+- API contract tests
+- End-to-end workflow tests
+- Concurrency and load tests
 
-\- Authentication uses Google OAuth.
+## Architecture
 
-\- Only approved college email accounts can log in.
+Use eight independently deployable backend microservices, an API Gateway, and background workers.
 
-\- Authorized staff provision student accounts; students authenticate using Google OAuth after provisioning.
+Use REST APIs for inter-service communication.
 
-\- QR codes contain a short-lived, revocable secure token and no directly readable student information.
+Do not introduce Kafka or unnecessary message broker infrastructure.
 
-\- Students can request a different gym slot even when they already have an allocation.
+Kubernetes is optional as a later deployment milestone. Complete and verify Docker Compose first.
 
-\- A digital gym card is included; physical gym cards are not included in this version.
+---
 
+# 4. SYSTEM ARCHITECTURE
 
+The application must follow this architecture:
 
-**### Architecture**
+Users → React Frontend → API Gateway → Backend Microservices → Service-Owned Databases
 
+The eight microservices are:
 
+| Service | Host Port | Database |
+|---|---:|---|
+| Identity Service | 8001 | gym_identity |
+| Student Service | 8002 | gym_student |
+| Slot Service | 8003 | gym_slot |
+| Allocation Service | 8004 | gym_allocation |
+| Attendance Service | 8005 | gym_attendance |
+| Notification Service | 8006 | gym_notification |
+| Complaint Service | 8007 | gym_complaint |
+| Report Service | 8008 | gym_report |
 
-\- The system follows a microservices architecture with event-driven communication for asynchronous workflows.
+API Gateway: Port 8000.
 
-\- Services own their data and expose versioned APIs through an authenticated API gateway. Service-to-service calls and events must be authenticated and authorized.
+Each backend container may use internal port 8000.
 
-\- Core service boundaries include identity and student profiles, gym and slot management, applications and allocations, attendance, notifications, imports, and reporting/audit.
+Use one PostgreSQL server with eight logically independent databases and appropriate service-specific credentials and permissions.
 
-\- Domain events include \`StudentRegistered\`, \`PhotoChangeRequested\`, \`PhotoChangeDecided\`, \`SlotApplicationSubmitted\`, \`SlotAllocated\`, \`StudentWaitlisted\`, \`WaitlistPromoted\`, \`AllocationTransferred\`, \`AttendanceRecorded\`, and \`ImportCompleted\`.
+Each service must own its data.
 
-\- Events must be versioned, idempotently processed, and retried or routed to a dead-letter mechanism on repeated failure. Publish events only after the owning service has durably committed its change (for example, through a transactional outbox).
+Rules:
 
-\- Cross-service workflows must define ownership, failure handling, and compensating actions. Capacity and allocation invariants must be enforced transactionally by their authoritative service, not by eventual event delivery.
+- No cross-database foreign keys.
+- No cross-service database joins.
+- No direct access to another service's database.
+- Use UUID references for cross-service relationships.
+- Use REST APIs to retrieve information from other services.
+- Use explicit timeouts and safe retry mechanisms.
+- Use idempotency for critical operations.
+- Maintain consistent API response and error conventions.
 
+---
 
+# 5. USER ROLES
 
-**---**
+Implement four primary roles.
 
-
-
-**## 2. User Roles**
-
-
-
-**### 2.1 Student**
-
-
+## STUDENT
 
 Students can:
 
-\- Sign in using their college Google account.
-
-\- Complete registration onboarding and upload the initial photograph to their provisioned account.
-
-\- View their profile and current gym allocation.
-
-\- View and download their digital gym card.
-
-\- Submit a photograph change request and track its review status.
-
-\- Display their QR code for attendance.
-
-\- View attendance history and absence status.
-
-\- Browse available eligible slots.
-
-\- Apply for a new slot or request a change from their current slot.
-
-\- Track application status.
-
-\- Receive notifications and announcements.
-
-
-
-*\*Note:\** Students cannot directly edit their official identity, attendance records, allocation status, or eligibility.
-
-
-
-**### 2.2 Trainer / Gym Staff / Intern**
-
-
-
-Gym staff can:
-
-\- Access the attendance scanner.
-
-\- Scan student QR codes.
-
-\- View the relevant official student identity and allocation details.
-
-\- Confirm identity and record attendance.
-
-\- Search by AP number as an authorized fallback.
-
-\- View attendance records for assigned sessions or gyms, subject to permissions.
-
-
-
-*\*Note:\** Trainers cannot independently change allocations, terminate students, approve photo changes, manage roles, or edit the absence policy unless explicitly authorized.
-
-
-
-**### 2.3 Sports Administrator / ADMIN**
-
-
-
-Sports administrators can:
-
-\- Manage student records and eligibility.
-
-\- Configure gyms, slots, schedules, and capacities.
-
-\- Create registration windows.
-
-\- Review applications and slot-change requests.
-
-\- Assign, transfer, terminate, and reinstate allocations.
-
-\- Review attendance and correct errors.
-
-\- Configure absence policies.
-
-\- Publish announcements.
-
-\- Import official student and allocation lists.
-
-\- Import gym slots from validated Excel workbooks.
-
-\- Review and approve or reject student photograph change requests.
-
-\- Generate reports and exports.
-
-\- Review audit logs.
-
-
-
-**### 2.4 System Administrator / SUPER_ADMIN**
-
-
-
-System administrators manage:
-
-\- Staff accounts and roles.
-
-\- Application configuration.
-
-\- Authentication and security settings.
-
-\- System health, backups, and technical operations.
-
-
-
-The application role names are \`STUDENT\`, \`TRAINER\`, \`ADMIN\`, and \`SUPER_ADMIN\`. \`TRAINER\` maps to assigned gym staff operations, \`ADMIN\` to Sports Department administration, and \`SUPER_ADMIN\` to system-level administration. Permissions are least-privilege and enforced by the backend.
-
-
-
-**---**
-
-
-
-**## 3. Account Registration and Google OAuth Authentication**
-
-
-
-**### 3.1 Student Registration and Provisioning**
-
-
-
-\- Only authorized administrators or approved import processes can create student accounts.
-
-\- Required student information includes unique student/AP ID, full name, college email, phone number, department, year/semester, photograph, and account status.
-
-\- During registration/onboarding, the student uploads the initial photograph against their provisioned account; an authorized administrator may also supply it through an approved import or administrative workflow.
-
-\- The initial photograph remains pending until registration/photo review is complete and is not used on an active digital card until approved.
-
-\- The backend validates required fields, uniqueness, and approved institutional email rules before creating an account.
-
-\- Registration creates a provisioned account; it does not create an active gym allocation.
-
-\- Students authenticate using the provisioned college identity through Google OAuth. A successful OAuth login must match the verified email to an active provisioned student record.
-
-\- Account statuses include \`PENDING\`, \`ACTIVE\`, \`SUSPENDED\`, and \`INACTIVE\`. Only \`ACTIVE\` accounts may use student services.
-
-\- Registration, account activation/deactivation, and changes to official student information are audited. Students cannot change their official identity fields directly.
-
-
-
-**### 3.2 Student Login**
-
-
-
-**\*\*Requirements:\*\***
-
-\- Provide a “Continue with Google” login button.
-
-\- Use Google's OAuth 2.0 / OpenID Connect flow.
-
-\- Allow only approved college email accounts.
-
-\- Validate the authenticated Google identity on the backend.
-
-\- Verify that the email is verified.
-
-\- Reject accounts outside the approved college email policy.
-
-\- Match the authenticated account to the official student record.
-
-\- Maintain a secure session after successful authentication.
-
-\- Provide logout and session expiration.
-
-\- Display clear messages for unauthorized or inactive accounts.
-
-
-
-**\*\*Purpose:\*\*** Give students convenient sign-in while restricting access to eligible college users.
-
-
-
-**### 3.3 College Email Restrictions**
-
-
-
-\- The allowed college email domain or approved email list must be configurable.
-
-\- If the university provides a verified Google Workspace domain, the application can use that domain as one eligibility check. The backend should also verify the Google identity and the student's official record.
-
-\- An administrator must not be able to bypass account restrictions merely by entering a different email address in the frontend.
-
-
-
-**### 3.4 Staff and Administrator Access**
-
-
-
-\- Staff and administrator accounts should be provisioned or approved by an authorized administrator.
-
-\- A valid Google account alone must not automatically grant administrative permissions.
-
-\- Backend APIs must enforce role-based authorization (RBAC).
-
-
-
-**\*\*Purpose:\*\*** Prevent students from accessing staff and administrative functions.
-
-
-
-**---**
-
-
-
-**## 4. Student Profile**
-
-
-
-**### Information Displayed**
-
-\- Full name.
-
-\- AP number.
-
-\- College email.
-
-\- Department and academic year, if available.
-
-\- Official profile photo, if available and authorized.
-
-\- Current gym allocation.
-
-\- Allocation status.
-
-\- Phone number and year/semester, subject to privacy permissions.
-
-
-
-**### Requirements**
-
-\- Official identity information should come from the approved student record.
-
-\- Students should not directly change their AP number or college email.
-
-\- Provide a correction request process for inaccurate information.
-
-\- Preserve a record of important eligibility changes.
-
-\- Store photographs in private, access-controlled storage; use scoped, expiring access links and enforce authorization on every retrieval.
-
-\- Validate photograph file type and size, inspect file content rather than trusting its extension, and reject unsupported or malformed files.
-
-\- Keep the approved photograph distinct from any pending replacement. A pending or rejected photo must not replace the approved photo.
-
-\- Students may request a photograph change with a replacement image and optional reason. An authorized administrator must approve or reject it with a recorded decision, reviewer, and timestamp.
-
-\- On approval, the replacement becomes the official photo and the previous photo remains available only as required by retention and audit policy. Notify the student of the decision.
-
-
-
-**\*\*Purpose:\*\*** Maintain a consistent student identity for applications and attendance.
-
-
-
-**### Digital Gym Card**
-
-
-
-\- Every student with an active allocation has a digital gym card; students without an active allocation do not receive an active card.
-
-\- The card displays the approved student photograph, student/AP ID, name, QR code, assigned gym and slot, start and end times, and allocation status.
-
-\- The QR code encodes only a high-entropy, opaque, short-lived token. It must not expose the student ID, name, email, photo URL, or other personal data.
-
-\- The backend binds the token to the student, current allocation, and applicable session; validates it against current server-side state; and supports expiry, revocation, and rotation.
-
-\- Cards and tokens are invalidated when an allocation is ended, suspended, transferred, or otherwise becomes ineligible. A transfer must not leave a token that authorizes the former allocation.
-
-\- Student card access is restricted to the authenticated card owner; staff may view the approved photograph and minimum identity/allocation details needed for verification.
-
-\- Card rendering and token issuance must not make private photo storage publicly accessible.
-
-
-
-**---**
-
-
-
-**## 5. Student Dashboard**
-
-
-
-**### Components**
-
-\- Welcome message and profile summary.
-
-\- Current gym and allocated slot timing.
-
-\- Allocation status.
-
-\- Today's scheduled session.
-
-\- Digital gym card shortcut and card status.
-
-\- QR code shortcut.
-
-\- Attendance summary.
-
-\- Absence warning, if applicable.
-
-\- Slot-change application status.
-
-\- Registration window status.
-
-\- Notifications and announcements.
-
-
-
-**### Conditional Behaviour**
-
-
-
-**#### Student has an active allocation**
-
-\- Display current gym and timing.
-
-\- Provide “View QR Code” and “Change Gym Slot” actions.
-
-\- Display attendance and application history.
-
-
-
-**#### Student has no active allocation**
-
-\- Display “Find a Gym Slot”.
-
-\- Show whether registration is open.
-
-\- Display eligible available slots when applications are permitted.
-
-
-
-**#### Student has a pending slot-change request**
-
-\- Display the requested gym and timing.
-
-\- Show the request status.
-
-\- Explain that the current allocation remains active until the transfer is approved and completed.
-
-
-
-**\*\*Purpose:\*\*** Give students a single place to manage their gym access.
-
-
-
-**---**
-
-
-
-**## 6. Gym Management**
-
-
-
-**### Gym Configuration**
-
-
-
-Each gym must have:
-
-\- Unique gym ID (\`gym_id\`).
-
-\- Gym name.
-
-\- Category or eligibility group.
-
-\- Location or description, if required.
-
-\- Active/inactive status.
-
-\- Associated slots.
-
-
-
-*\*Multi-Gym Support:\** The system must support multiple gyms, including **\*\*C. V. Raman\*\***, **\*\*Ganga\*\***, **\*\*Krishna\*\***, and **\*\*Narmada\*\***, without hardcoding the list in the application.
-
-
-
-**### Requirements**
-
-\- Administrators can create, update, activate, and deactivate gyms.
-
-\- Deactivation must not erase historical allocations or attendance.
-
-\- Eligibility rules must be configurable.
-
-\- The system must support separate eligibility policies for different gyms.
-
-
-
-**\*\*Purpose:\*\*** Allow the Sports Department to manage facilities without changing application code.
-
-
-
-**---**
-
-
-
-**## 7. Gym Slot Management**
-
-
-
-Each slot must contain:
-
-\- Unique slot ID (\`slot_id\`).
-
-\- Gym ID (\`gym_id\`).
-
-\- Applicable date or recurrence schedule.
-
-\- Start time.
-
-\- End time.
-
-\- Capacity.
-
-\- Active/inactive status.
-
-\- Eligibility restrictions.
-
-\- Optional check-in opening and closing times.
-
-
-
-**### Capacity Management**
-
-
-
-The system should show:
-
-\- Total capacity.
-
-\- Active allocations.
-
-\- Remaining seats.
-
-\- Occupancy percentage.
-
-\- Full/available/closed status.
-
-
-
-**### Rules**
-
-\- A slot must never exceed its capacity under concurrent transactions.
-
-\- Inactive slots cannot receive new allocations.
-
-\- Reducing capacity below current occupancy requires an explicit administrative resolution.
-
-\- Capacity changes must be logged.
-
-\- Slot timing changes that affect students must identify affected allocations and require confirmation.
-
-
-
-**\*\*Purpose:\*\*** Keep schedules and availability accurate.
-
-
-
-**### Slot Import from Excel**
-
-
-
-Administrators can bulk-import slots from \`.xlsx\` workbooks for initial setup and later bulk maintenance. The database remains the source of truth; an uploaded workbook never becomes the live schedule itself.
-
-
-
-1\. Accept only supported Excel formats and enforce configured file-size and worksheet limits.
-
-2\. Require documented columns for gym ID/name, slot date or recurrence, start time, end time, capacity, and active status; reject missing or ambiguous headers.
-
-3\. Validate date and time formats, start-before-end, positive integer capacity, known gyms, eligibility values, and active status.
-
-4\. Detect duplicate rows within the workbook and duplicates or conflicting slots already in the database.
-
-5\. Return a row-numbered preview that identifies valid rows and specific errors before any write.
-
-6\. On administrator confirmation, import valid rows and report rejected rows. Invalid rows must not be silently skipped or changed.
-
-7\. Record the operator, upload time, file name, row counts, per-row results, and import outcome in import history and the audit log.
-
-8\. Re-imports must not create duplicates; updating existing slots requires an explicit, previewed update mode and audit trail.
-
-
-
-**---**
-
-
-
-**## 8. Slot Registration**
-
-
-
-**### 8.1 Registration Window Configuration**
-
-
-
-Administrators can configure:
-
-\- Registration title.
-
-\- Start and end dates.
-
-\- Daily opening and closing times.
-
-\- Eligible student groups.
-
-\- Available gyms and slots.
-
-\- Immediate allocation vs. administrator approval workflow.
-
-\- Whether waitlists are enabled.
-
-\- Whether applications can be withdrawn.
-
-\- Waitlist promotion policy and any response/claim deadline, if a seat offer workflow is enabled.
-
-\- Announcement settings.
-
-
-
-*\*Enforcement:\** The backend must strictly enforce registration dates and daily opening hours.
-
-
-
-**### 8.2 Student Slot Search**
-
-
-
-Students should see:
-
-\- Gym name.
-
-\- Slot start and end times.
-
-\- Available seats.
-
-\- Eligibility status.
-
-\- Registration status.
-
-\- Apply or request-change action.
-
-
-
-Filters should include gym, time, and availability.
-
-
-
-**### 8.3 New Slot Application**
-
-
-
-When a student applies, the backend must:
-
-1\. Identify the student from the authenticated session.
-
-2\. Verify eligibility.
-
-3\. Check the registration window.
-
-4\. Verify that the slot is active.
-
-5\. Check current capacity.
-
-6\. Check whether the student already has an active allocation.
-
-7\. Prevent duplicate applications where applicable.
-
-8\. Generate and persist the application timestamp on the server in UTC; ignore or reject any client-supplied priority timestamp.
-
-9\. Create the application or allocation according to the configured workflow.
-
-10\. If no seat is available and waitlisting is enabled, enqueue the eligible student; otherwise return a clear full/closed result.
-
-11\. Notify the student of the result and assigned queue position when applicable.
-
-
-
-*\*Atomic Capacity Re-check:\** The backend must recheck capacity during the final database transaction with locking or serializable isolation. The capacity check, application outcome, allocation, and waitlist enqueue/promotion must not permit overallocation.
-
-
-
-**### 8.4 FCFS Waiting List**
-
-
-
-\- A full slot may accept eligible applicants into a waiting list when the registration policy enables it.
-
-\- Strict first-come-first-served (FCFS) ordering is based only on the backend-generated application timestamp, ascending. The backend must not trust client clocks or submitted timestamps.
-
-\- Persist a monotonic sequence number as a deterministic tie-breaker for applications with equal timestamps.
-
-\- Show each student their own position and status; administrators can view the complete ordered queue and its history.
-
-\- When capacity is released, promote the earliest eligible waiting student(s) atomically, rechecking account status, eligibility, registration policy, and slot capacity at promotion time.
-
-\- A student may have only one active application or waitlist entry for the same slot. Withdrawal, rejection, ineligibility, or an expired offer removes the entry from active priority while preserving history.
-
-\- If a seat offer/claim deadline is configured, its expiry and the next promotion must be handled idempotently and logged. Without an offer workflow, promotion allocates the seat directly.
-
-\- Administrative priority overrides require a reason, authorized permission, and immutable audit record; they must not silently reorder the queue.
-
-\- Notify students when they join the queue, when their position materially changes, and when they are promoted, skipped, or removed, with an appropriate reason.
-
-
-
-**### 8.5 Application Statuses**
-
-\- \`PENDING\`
-
-\- \`APPROVED\`
-
-\- \`REJECTED\`
-
-\- \`WAITLISTED\`
-
-\- \`OFFERED\` (only if a seat-claim workflow is configured)
-
-\- \`WITHDRAWN\` (when permitted)
-
-\- \`EXPIRED\` (if configured)
-
-
-
-Students should be able to see the status, requested slot, submission date, decision, and reason where appropriate.
-
-
-
-**---**
-
-
-
-**## 9. Change Gym Slot — Student Transfer Requests**
-
-
-
-*\*(Core Feature)\**
-
-
-
-Students who do not like their current gym or timing can apply for a different available slot, subject to eligibility and the applicable registration rules.
-
-
-
-**### 9.1 Student Workflow**
-
-1\. Student opens “My Gym Slot”.
-
-2\. Student selects “Change Gym Slot”.
-
-3\. The application displays eligible gyms and slots.
-
-4\. The student selects the desired slot.
-
-5\. The system checks availability and eligibility.
-
-6\. The student submits the change request.
-
-7\. The system displays the request status.
-
-8\. The student receives a notification when the request is approved or rejected.
-
-
-
-**### 9.2 Transfer Application Information**
-
-Stored attributes:
-
-\- Student ID.
-
-\- Current allocation ID.
-
-\- Requested slot ID.
-
-\- Application date.
-
-\- Status (\`PENDING\`, \`APPROVED\`, \`REJECTED\`, \`WITHDRAWN\`).
-
-\- Decision and reason.
-
-\- Reviewing administrator (if approval is required).
-
-\- Completion date.
-
-
-
-**### 9.3 Transfer Rules**
-
-\- A student must not receive a second active allocation accidentally.
-
-\- The existing allocation remains active while an approval-based transfer is pending.
-
-\- The old allocation must not be terminated merely because a student submitted a request.
-
-\- On approval, the new allocation and release of the old allocation must be processed consistently in a single atomic transaction.
-
-\- The destination slot must have available capacity at the point of allocation.
-
-\- If the destination slot becomes full before approval, the system must not overallocate it.
-
-\- The system must preserve the previous allocation in the student's history.
-
-\- Rejected requests must not affect the current allocation.
-
-\- Students must not be able to bypass eligibility restrictions by requesting a transfer.
-
-
-
-**### 9.4 Transfer Workflow Options**
-
-
-
-The Sports Department chooses one of these policies:
-
-
-
-\- **\*\*Option A — Administrator Approval (Recommended Default):\*\***
-
-  - The student submits a request.
-
-  - The current allocation remains active.
-
-  - An administrator approves or rejects the request.
-
-  - On approval, the system validates capacity and completes the transfer.
-
-\- **\*\*Option B — Immediate Transfer:\*\***
-
-  - The student selects an available slot.
-
-  - The system atomically checks capacity and eligibility.
-
-  - The new allocation is created and the old allocation is released in the same database transaction.
-
-
-
-**\*\*Purpose:\*\*** Give students flexibility without creating allocation conflicts or unfairly losing their current slot.
-
-
-
-**---**
-
-
-
-**## 10. QR Code Generation**
-
-
-
-**### 10.1 QR Contents and Token Lifecycle**
-
-
-
-The QR code contains only an opaque, high-entropy, short-lived signed or server-verifiable token. It must not encode a student's AP number, name, email, photograph, gym, slot, or other personal information.
-
-
-
-Example payload:
-
-\`\`\`json
-
-{
-
-  "token": "\<opaque-short-lived-token>"
-
-}
-
-\`\`\`
-
-
-
-The backend associates the token with the student, active allocation, and scheduled session, and validates those records at scan time. Tokens expire, can be revoked or rotated, and cannot authorize check-in after allocation or session eligibility changes.
-
-
-
-**### 10.2 QR Page Display**
-
-The page displays:
-
-\- Student name.
-
-\- AP number.
-
-\- Approved photograph.
-
-\- Current gym and slot timing.
-
-\- Session date.
-
-\- Allocation status.
-
-\- Dynamic QR code.
-
-
-
-The student sees only their own card. The QR token is generated from the student's current allocation and applicable session. Card details are retrieved from the backend and are not encoded in the QR token.
-
-
-
-**### 10.3 QR Validation Security Model**
-
-
-
-The scanner must not trust QR contents by themselves:
-
-\- When a code is scanned, the backend validates token integrity, expiry, revocation state, student account, active allocation, assigned gym/slot, and scheduled session.
-
-\- The scanner rejects:
-
-  - Unknown, malformed, expired, or revoked tokens.
-
-  - Students without a valid allocation.
-
-  - Tokens for a different gym, slot, or session.
-
-  - Invalid or manipulated payloads.
-
-  - Duplicate attendance attempts for the same session.
-
-
-
-*\*Security Note:\** Staff visually verify the student's approved photo before recording attendance. Tokens are treated as bearer credentials and must not be logged in plaintext.
-
-
-
-**---**
-
-
-
-**## 11. Attendance Scanner**
-
-
-
-**### Scanner Workflow**
-
-1\. Authorized staff opens the scanner interface.
-
-2\. Staff scans the QR code using the camera scanner.
-
-3\. The system reads the opaque QR token.
-
-4\. The backend validates the token against current student, allocation, and session records.
-
-5\. The scanner displays the student's approved photo and minimum necessary identity/allocation details.
-
-6\. Staff confirms that the person matches the record.
-
-7\. The backend records attendance.
-
-8\. The scanner displays success or a specific rejection reason.
-
-
-
-**### Scanner Outcomes**
-
-\- \`VALID_AND_ELIGIBLE\` (Success)
-
-\- \`STUDENT_NOT_FOUND\`
-
-\- \`EMAIL_AP_MISMATCH\`
-
-\- \`NO_ACTIVE_ALLOCATION\`
-
-\- \`WRONG_GYM_OR_SLOT\`
-
-\- \`WRONG_SESSION_DATE\`
-
-\- \`SESSION_NOT_OPEN\`
-
-\- \`ALREADY_CHECKED_IN\`
-
-\- \`INVALID_QR_DATA\`
-
-\- \`SERVER_ERROR\`
-
-
-
-**### Manual Fallback**
-
-Authorized staff may search by AP number when camera scanning is unavailable or camera permissions fail. Manual check-in must use the exact same eligibility and duplicate checks and must be logged in the audit trail.
-
-
-
-**---**
-
-
-
-**## 12. Attendance Management**
-
-
-
-**### Attendance Record Fields**
-
-\- \`id\`: Unique record ID.
-
-\- \`student_id\`: Student reference (application-level; not a cross-database FK).
-
-\- \`allocation_id\`: Active allocation at time of check-in (application-level reference).
-
-\- \`session_id\`: Scheduled session reference (local FK to attendance_sessions).
-
-\- \`session_date\`: Date of the session (denormalized from session for query convenience).
-
-\- \`check_in_timestamp\`: Precise UTC timestamp of check-in.
-
-\- \`check_in_method\`: \`QR_SCAN\` or \`MANUAL_FALLBACK\`.
-
-\- \`staff_id\`: Staff member who confirmed attendance (application-level reference).
-
-\- \`status\`: \`PRESENT\`, \`ABSENT\`, \`LATE\`, \`EXCUSED\`, or \`INVALIDATED\`.
-
-  - \`PRESENT\` / \`LATE\` — student physically attended (\`LATE\` = arrived after window opened but before it closed).
-
-  - \`ABSENT\` — session occurred, student did not check in, and no exemption applies.
-
-  - \`EXCUSED\` — authorized exemption applied (cancelled session, medical leave, campus event).
-
-  - \`INVALIDATED\` — row administratively voided; original row retained; correction row added to \`attendance_corrections\`.
-
-
-
-**### Requirements**
-
-\- Prevent duplicate attendance for the same scheduled session.
-
-\- Students can view their complete attendance history.
-
-\- Staff can view authorized session records.
-
-\- Administrators can filter by student, gym, slot, and date.
-
-\- Allow authorized corrections with a recorded reason.
-
-\- Preserve previous values when records are corrected (versioning / audit).
-
-\- Recalculate absence status automatically after relevant corrections.
-
-
-
-**### Session Scheduling**
-
-The system defines scheduled sessions for each slot and date. Holidays, campus closures, and cancelled sessions are explicitly modeled so students are never marked absent for unheld sessions.
-
-
-
-**---**
-
-
-
-**## 13. Absence Monitoring**
-
-
-
-**### Absence Dashboard**
-
-Administrators can inspect:
-
-\- Students approaching the warning threshold.
-
-\- Students meeting the configured termination threshold.
-
-\- Consecutive absence periods.
-
-\- Last qualifying attendance date.
-
-\- Current allocation.
-
-\- Approved exemptions.
-
-\- Termination candidates.
-
-
-
-**### Configurable Absence Policy**
-
-The Sports Department defines:
-
-\- Absence measurement method (consecutive absent weeks / visit frequency).
-
-\- Minimum attendance required to count a week as attended.
-
-\- Warning threshold.
-
-\- Termination threshold.
-
-\- Evaluation frequency (e.g., weekly scheduled cron job).
-
-\- Holiday and closure treatment.
-
-\- Partial-week allocation rules.
-
-\- Approved exemptions (medical, academic leave, sports events).
-
-\- Whether termination is automatic or requires explicit administrator approval.
-
-
-
-*\*The policy is fully configurable and not hardcoded.\**
-
-
-
-**### Termination Workflow**
-
-When policy violations are detected:
-
-1\. Evaluate attendance records via background worker.
-
-2\. Flag student and create warning or termination candidate.
-
-3\. Obtain administrator approval if required by policy.
-
-4\. Record reason and effective date.
-
-5\. End active allocation without deleting historical records (\`status = TERMINATED\`).
-
-6\. Release slot capacity consistently.
-
-7\. Notify the student via in-app notification / email.
-
-8\. Make the vacancy available according to approved reallocation rules.
-
-
-
-Background jobs are idempotent and safe to rerun without duplicating warnings or terminations.
-
-
-
-**---**
-
-
-
-**## 14. Student and Allocation Management**
-
-
+- Log in using their university Google account.
+- View and manage permitted profile information.
+- Browse gym facilities and available slots.
+- Apply for gym membership.
+- Book available slots.
+- Join waiting lists.
+- View their waiting-list position.
+- View their digital QR gym pass.
+- View attendance history.
+- View earned and deducted points.
+- View membership retention status.
+- Submit absence exemption requests.
+- Submit membership appeals.
+- Receive notifications.
+- Submit complaints.
+- Request slot transfers where permitted.
+
+## TRAINER
+
+Trainers can:
+
+- View assigned gyms and schedules.
+- Open and close attendance sessions.
+- Scan student QR codes.
+- Verify student identity and profile photo.
+- Record manual attendance.
+- View session attendance rosters.
+- Report attendance discrepancies.
+- Submit authorized attendance corrections.
+- View gym announcements.
+
+Trainers must not arbitrarily modify membership points or allocate additional seats.
+
+## ADMIN
 
 Administrators can:
 
-\- Search students by AP number, name, and email.
+- Manage student records.
+- Import student records through Excel or CSV.
+- Manage gyms.
+- Create and modify slots.
+- Configure slot capacity.
+- Assign trainers.
+- Manage registration windows.
+- Configure attendance scoring policies.
+- Review absence exemptions.
+- Evaluate membership retention.
+- Review low-scoring members.
+- Approve or reject membership appeals.
+- Revoke memberships according to policy.
+- Manage complaints.
+- Publish announcements.
+- Generate reports.
+- View audit logs.
+
+## SUPER_ADMIN
+
+Super administrators can:
+
+- Manage administrator accounts.
+- Assign and revoke roles.
+- Configure system-wide policies.
+- Access authorized administrative functions.
+- Manage security and operational settings.
+- Review platform-wide audit records.
+
+All authorization must be enforced by backend APIs, not only by frontend route guards.
+
+---
+
+# 6. IDENTITY SERVICE
+
+Directory: services/identity-service/
+
+Database: gym_identity
+
+Port: 8001
+
+Purpose: Manage authentication, authorization, user identities, roles, and sessions.
+
+Implement:
+
+- Google OAuth 2.0 login.
+- OpenID Connect identity verification.
+- University email domain allowlist, defaulting to @srmap.edu.in.
+- Administrator-controlled account provisioning.
+- JWT issuance.
+- Token expiry.
+- Secure refresh token handling where supported.
+- Session tracking.
+- Logout and session revocation.
+- Account suspension.
+- Role assignment and removal.
+
+Suggested models:
+
+- User
+- ExternalIdentity
+- Role
+- UserRole
+- AuthSession
+
+Suggested APIs:
+
+- GET /auth/login
+- GET /auth/callback
+- POST /auth/logout
+- POST /auth/refresh
+- GET /auth/me
+- POST /users
+- GET /users
+- GET /users/{id}
+- PATCH /users/{id}
+- POST /users/{id}/roles
+- DELETE /users/{id}/roles/{role}
+
+Follow existing API contracts if the service is already implemented.
+
+Security requirements:
+
+- Validate OAuth state.
+- Validate OIDC issuer, audience, signature, expiry and verified email.
+- Never hardcode OAuth credentials.
+- Use secure cookies where appropriate.
+- Prevent unauthorized account creation.
+- Enforce suspended account restrictions.
+- Ensure revoked sessions are rejected across protected services.
+- Prefer asymmetric JWT signing for production deployments, with verification keys distributed to services.
+
+---
+
+# 7. STUDENT SERVICE
+
+Directory: services/student-service/
+
+Database: gym_student
+
+Port: 8002
 
-\- Filter by department, academic year, eligibility, and allocation status.
+Purpose: Manage official student information.
 
-\- View each student's complete allocation and attendance history.
+Student profile fields:
 
-\- Add or update approved student records.
+- Student UUID.
+- Identity user UUID.
+- SRM registration number.
+- Full name.
+- University email.
+- Department.
+- Programme.
+- Academic year.
+- Semester.
+- Phone number.
+- Emergency contact, if required.
+- Profile photo.
+- Account status.
+- Created and updated timestamps.
 
-\- Assign or transfer slots manually.
+Implement:
 
-\- Terminate or reinstate allocations with recorded justifications.
+- Student profile provisioning.
+- Unique registration numbers.
+- Unique identity association.
+- Profile retrieval.
+- Authorized profile updates.
+- Student search.
+- Pagination and filtering.
+- Profile photo change approval workflow.
+- Bulk Excel/CSV student import.
+- Row-level import validation.
+- Duplicate detection.
+- Import preview and error reporting.
 
+Students must not modify official registration numbers, names, departments, or other protected academic information without administrative approval.
 
+Suggested APIs:
 
-**### Data Import (CSV / Excel)**
+- POST /students
+- GET /students
+- GET /students/me
+- PATCH /students/me
+- GET /students/{id}
+- PATCH /students/{id}
+- PATCH /students/{id}/status
+- POST /students/me/photo-request
+- PATCH /students/{id}/photo-request/{request_id}
+- POST /students/import
+- GET /students/import/{id}
 
-Support bulk import for official student and allocation lists:
+---
 
-1\. Accept approved file formats (\`.csv\`, \`.xlsx\`).
+# 8. SLOT SERVICE
 
-2\. Validate required columns and headers.
+Directory: services/slot-service/
 
-3\. Detect duplicate AP numbers and emails.
+Database: gym_slot
 
-4\. Detect unknown slots and invalid allocations.
+Port: 8003
 
-5\. Display a pre-commit validation preview and error report.
+Purpose: Manage gym facilities, operating hours, slot configurations, and trainer assignments.
 
-6\. Require administrator confirmation before applying changes.
+Support multiple university gym facilities.
 
-7\. Record the import summary, file name, timestamp, and operator in the audit log.
+Administrators must be able to configure:
 
+- Gym name.
+- Location.
+- Operating days.
+- Opening and closing times.
+- Slot start and end times.
+- Maximum capacity.
+- Gender eligibility where applicable.
+- Active/inactive status.
+- Trainer assignments.
+- Holiday closures.
+- Maintenance closures.
+- Recurring weekly schedules.
 
+Suggested models:
 
-**---**
+- Gym
+- Slot
+- SlotSchedule
+- TrainerAssignment
+- FacilityClosure
 
+Example slot:
 
+Gym: Campus Gym
 
-**## 15. Notifications and Announcements**
+Time: 6:00 AM – 7:00 AM
 
+Capacity: 30 students
 
+Slot Service defines the slot and its configured capacity.
 
-**### Student Notifications**
+Allocation Service determines which students receive memberships.
 
-Triggered on:
+Suggested APIs:
 
-\- Application submitted.
+- GET /gyms
+- POST /gyms
+- PATCH /gyms/{id}
+- GET /slots
+- POST /slots
+- GET /slots/{id}
+- PATCH /slots/{id}
+- POST /slots/{id}/schedules
+- POST /slots/{id}/trainers
 
-\- Application approved or rejected.
+Prevent invalid timings, overlapping configurations where prohibited, and unsafe capacity reductions.
 
-\- Student added/activated by an administrator (where notification is appropriate).
+---
 
-\- Photograph change request submitted, approved, or rejected.
+# 9. ALLOCATION SERVICE
 
-\- Student added to a waiting list, promoted, skipped, or removed from the queue.
+Directory: services/allocation-service/
 
-\- Slot import completed, including validation summary for the operator.
+Database: gym_allocation
 
-\- Slot transfer completed.
+Port: 8004
 
-\- Allocation terminated or reinstated.
+Purpose: Manage gym membership allocation, waiting lists, registration windows, transfers, and membership revocation.
 
-\- Registration window opening or closing.
+## 9.1 Mandatory FCFS Policy
 
-\- Absence warning alert.
+New gym memberships must be allocated using First Come, First Served.
 
-\- Slot schedule change.
+Example:
 
-\- Important department announcement.
+A gym slot has capacity for 30 students.
 
+The first 30 eligible accepted booking requests receive memberships.
 
+Subsequent eligible requests enter a waiting list.
 
-**### Requirements**
+If an existing member leaves or is removed, the earliest eligible waiting applicant receives the available seat.
 
-\- In-app notification bell / center with read/unread flags.
+Do not use points to prioritize new applicants.
 
-\- Timestamps and direct action links.
-
-\- Admin-created announcements targeted by audience (all students, specific gym, unallocated students).
-
-\- Optional email dispatch via SMTP / SES / college mail relay with failure logging.
-
-
-
-**---**
-
-
-
-**## 16. Administrator Dashboard**
-
-
-
-Comprehensive administrative view displaying:
-
-\- Total eligible students.
-
-\- Active allocations count.
-
-\- Real-time available seats.
-
-\- Occupancy breakdown by gym (C. V. Raman, Ganga, Krishna, Narmada).
-
-\- Today's live check-in count and attendance trends.
-
-\- Absence alerts and at-risk students.
-
-\- Pending applications and slot-change transfer requests.
-
-\- Active registration window countdowns.
-
-\- Recent administrative activity feed.
-
-
-
-*\*Every metric links directly to the corresponding filtered list.\**
-
-
-
-**---**
-
-
-
-**## 17. Reports and Exports**
-
-
-
-Authorized administrators can view and export reports in CSV/Excel format:
-
-\- Current allocations roster.
-
-\- Slot capacity vs. occupancy breakdown.
-
-\- Daily session attendance logs.
-
-\- Individual student attendance histories.
-
-\- Weekly attendance frequency summaries.
-
-\- Absence warnings and termination candidate rosters.
-
-\- Terminated allocations history.
-
-\- Slot registration and transfer request histories.
-
-\- Current and historical waitlists, including promotion and override history.
-
-\- Photograph change request decisions.
-
-\- Data import history.
-
-\- System audit activity logs.
-
-
-
-*\*Exports enforce RBAC and redact unnecessary sensitive personal information.\**
-
-
-
-**---**
-
-
-
-**## 18. Audit Logs**
-
-
-
-Audit trail records all sensitive operations:
-
-\- Allocation creation, transfer, termination, and reinstatement.
-
-\- Attendance check-in creation and manual corrections.
-
-\- Slot capacity and timing changes.
-
-\- Application and slot-change request decisions.
-
-\- Absence policy configurations and exemptions.
-
-\- Eligibility status updates.
-
-\- Bulk student data imports.
-
-\- Administrative role grants and revocations.
-
-\- Sensitive report exports.
-
-
-
-Each record stores:
-
-\- \`actor_id\` (User who performed action).
-
-\- \`action\` (e.g., \`TRANSFER_APPROVED\`, \`CAPACITY_UPDATED\`).
-
-\- \`target_type\` & \`target_id\`.
-
-\- \`timestamp\`.
-
-\- \`reason\` / comment.
-
-\- Before/after JSON snapshots of changed data.
-
-
-
-*\*Audit records are strictly append-only and cannot be edited or deleted.\**
-
-
-
-**---**
-
-
-
-**## 19. Help and Support**
-
-
-
-\- FAQ section on gym rules, schedules, and policies.
-
-\- Gym schedules and campus facility locations.
-
-\- Slot registration and transfer guidelines.
-
-\- Attendance and absence policy explanations.
-
-\- QR scanner troubleshooting (lighting, camera permissions).
-
-\- Approved Sports Department contact information.
-
-\- In-app support request tickets for incorrect allocations, missing attendance, or login difficulties.
-
-\- Students view only their own support tickets.
-
-
-
-**---**
-
-
-
-**## 20. Settings and Configuration**
-
-
+## 9.2 Registration Windows
 
 Administrators configure:
 
-\- Gym facilities, descriptions, and eligibility groups.
+- Registration opening time.
+- Registration closing time.
+- Eligible students.
+- Eligible gym facilities.
+- Available membership capacity.
 
-\- Slot timings, days of operation, and capacities.
+Reject unauthorized or out-of-window booking requests.
 
-\- Supported slot-import workbook columns, limits, duplicate rules, and update mode.
+## 9.3 Concurrency Protection
 
-\- Registration windows and opening/closing schedules.
+Hundreds of students may attempt to reserve the same slot simultaneously.
 
-\- FCFS waiting-list enablement, promotion behavior, and optional seat-claim deadline.
+Implement:
 
-\- Transfer workflow preference (Admin approval vs. immediate transfer).
+- PostgreSQL transactions.
+- SELECT FOR UPDATE row-level locking or equivalent safe concurrency control.
+- Persistent server-assigned request ordering.
+- Deterministic FCFS ordering.
+- Unique constraints.
+- Idempotency keys.
+- Atomic capacity updates.
+- Duplicate allocation prevention.
 
-\- QR token lifetime, rotation, and revocation policy.
+The ordering must be based on valid requests accepted by the server, not client-device timestamps.
 
-\- Photograph upload limits, retention policy, and photo-change review permissions.
+Never allocate more memberships than the configured capacity.
 
-\- Check-in rules and buffer times.
+## 9.4 Waiting List
 
-\- Absence policy thresholds, measurement units, and grace periods.
+Support:
 
-\- University holidays and gym closure calendar.
+- Persistent waiting-list entries.
+- Queue position.
+- Cancellation.
+- Automatic promotion.
+- Eligibility revalidation.
+- Expired request handling.
+- Notification after promotion.
 
-\- Notification channels and templates.
+Waitlist promotion must be atomic and concurrency-safe.
 
-\- Approved college email domains (e.g., \`@srmap.edu.in\`).
+## 9.5 Membership Lifecycle
 
-\- Role permissions (\`STUDENT\`, \`TRAINER\`, \`ADMIN\`, \`SUPER_ADMIN\`).
+Support states such as:
 
-\- System timezone (IST / \`Asia/Kolkata\`) and date formats.
+- ACTIVE
+- WAITLISTED
+- CANCELLED
+- UNDER_REVIEW
+- REVOKED
+- EXPIRED
 
+Maintain historical allocation records.
 
+## 9.6 Slot Transfers
 
-**---**
+Implement protected slot transfer requests if permitted by university policy.
 
+Validate both students' eligibility and prevent transfers from bypassing FCFS fairness or capacity restrictions.
 
+## 9.7 Digital QR Pass
 
-**## 21. Database Requirements**
+Generate secure, expiring QR pass tokens associated with valid active memberships.
 
+QR tokens must not contain unnecessary personal information.
 
+Use signed tokens or cryptographically secure opaque tokens.
 
-**### Required Tables**
+Do not rely on an unsigned SHA-256 hash as proof of authenticity.
 
-\- \`users\`: Core authentication identity, roles, status.
+Suggested models:
 
-\- \`students\`: Official college student profile (AP number, department, year/semester, phone, approved photo reference, account status).
+- RegistrationWindow
+- SlotAllocation
+- WaitlistEntry
+- SlotTransferRequest
+- MembershipEvaluation
+- MembershipReview
+- MembershipAppeal
 
-\- \`photo_change_requests\`: Requested photo reference, requester, status, reviewer, decision reason, and timestamps.
+Suggested APIs:
 
-\- \`gyms\`: Gym facilities (name, location, eligibility group, active status).
+- POST /windows
+- GET /windows/active
+- POST /allocations
+- GET /allocations/my
+- POST /allocations/{id}/cancel
+- GET /waitlist/me
+- POST /transfers
+- PATCH /transfers/{id}/accept
 
-\- \`gym_slots\`: Slot definitions (gym reference, timing, capacity, active status).
+---
 
-\- \`gym_card_tokens\`: Hashed token reference, student/allocation/session binding, expiry, revocation, and rotation metadata; never store reusable plaintext tokens.
+# 10. ATTENDANCE SERVICE
 
-\- \`allocations\`: Active and historical student gym allocations.
+Directory: services/attendance-service/
 
-\- \`registration_windows\`: Registration periods, eligible groups, daily timing rules.
+Database: gym_attendance
 
-\- \`applications\`: New slot applications, server-generated UTC submission timestamp, deterministic sequence, and approval/waitlist statuses.
+Port: 8005
 
-\- \`waitlist_entries\`: FCFS queue membership is managed through \`applications.status = 'WAITLISTED'\` and the server-generated \`applied_at_utc\` / \`priority_sequence\` fields. A separate \`waitlist_entries\` table is not maintained; all application and queue state is owned by the \`applications\` table.
+Purpose: Track gym attendance, verify QR passes, calculate attendance points, and maintain attendance history.
 
-\- \`slot_change_requests\`: Transfer applications linking current and requested slots.
+## 10.1 QR Attendance Workflow
 
-\- \`attendance_sessions\`: Pre-generated daily sessions per slot (excluding holidays, marked CANCELLED if closed).
+1. Student receives an active gym membership.
+2. Allocation Service issues a secure QR pass token.
+3. React frontend renders the QR code.
+4. Trainer opens the scanner page.
+5. Trainer scans the student's QR code.
+6. Frontend submits the scanned token to Attendance Service.
+7. Attendance Service validates the token and active allocation.
+8. Attendance Service verifies the facility, session, timing and eligibility.
+9. Attendance is recorded in PostgreSQL.
+10. Trainer receives a verification result.
 
-\- \`attendance\`: Validated check-in records (status: PRESENT, ABSENT, LATE, EXCUSED, INVALIDATED).
+Support validation results such as:
 
-\- \`attendance_corrections\`: Append-only audit log of authorized manual attendance edits (captures old/new status, corrector, reason, and timestamp).
+- VALID_AND_ELIGIBLE
+- EXPIRED_PASS
+- INVALID_PASS
+- WRONG_FACILITY
+- WRONG_SLOT_TIME
+- ALREADY_CHECKED_IN
+- INACTIVE_MEMBERSHIP
 
-\- \`absence_policies\`: Configured absence rules and thresholds.
+## 10.2 QR Security
 
-\- \`policy_exemptions\`: Approved medical, sports, or academic exemptions.
+Implement:
 
-\- \`notifications\`: User-specific in-app notifications.
+- Short-lived QR tokens.
+- Dynamic QR refresh where appropriate.
+- Server-side verification.
+- Replay protection.
+- Duplicate attendance prevention.
+- Active membership verification.
+- Trainer authorization.
+- Trainer facility and session assignment validation.
 
-\- \`announcements\`: Broadcast announcements.
+Do not trust information displayed by the student frontend.
 
-\- \`imports\` and \`import_rows\`: Bulk student/allocation/slot file history, operator, row-level validation outcomes, and error records.
+## 10.3 Manual Attendance
 
-\- \`outbox_events\` (or an equivalent durable event publication mechanism): Pending domain events committed with authoritative service changes.
+Allow authorized trainers to manually record attendance using a student's registration number.
 
-\- \`audit_logs\`: Append-only security and operational audit trail.
+Require a reason and maintain an audit record.
 
-\- \`complaints\` and \`complaint_comments\`: Formal complaint lifecycle (OPEN → IN_PROGRESS → RESOLVED / CLOSED / REJECTED), staff assignment, comments, and resolution. Owned by the Complaint Service.
+## 10.4 Attendance Tracking
 
-\- \`support_requests\`: In-app student help tickets for operational issues (incorrect allocation, missing attendance, login help). Distinct from formal complaints; routed directly to sports staff for triage. Also owned by the Complaint Service.
+Store:
 
+- Student ID.
+- Allocation ID.
+- Attendance session ID.
+- Scheduled start time.
+- Actual check-in time.
+- Check-out time, if supported.
+- Attendance status.
+- Trainer ID.
+- Verification method.
+- Created timestamp.
 
+Attendance statuses:
 
-**### Integrity Rules**
+- PRESENT
+- LATE
+- ABSENT
+- EXCUSED
 
-1\. **\*\*Uniqueness:\*\*** AP numbers and college email addresses must be unique.
+Only mark students absent after the relevant session is finalized.
 
-2\. **\*\*Single Active Allocation:\*\*** A student can have at most one active allocation at any time.
+Do not penalize students for cancelled sessions, university holidays, approved leave, or facility closures.
 
-3\. **\*\*Capacity Ceiling:\*\*** Slot active allocations must never exceed slot capacity.
+## 10.5 Attendance Corrections
 
-4\. **\*\*Duplicate Prevention:\*\*** Only one attendance record per student per scheduled session.
+Allow authorized administrators to correct attendance records with mandatory reasons and audit history.
 
-5\. **\*\*No Invalid Attendance:\*\*** Terminated or inactive allocations cannot authorize attendance.
+---
 
-6\. **\*\*Historical Preservation:\*\*** Historical allocations, transfers, and attendance records are never deleted.
+# 11. POINTS-BASED MEMBERSHIP RETENTION SYSTEM
 
-7\. **\*\*Atomic Operations:\*\*** Transfers and capacity updates run within isolated database transactions.
+This is a core differentiating feature of GymSlot.
 
-8\. **\*\*Untrusted QR:\*\*** Opaque QR tokens are verified against live database state and stored/handled as credentials.
+The system must use a hybrid allocation policy:
 
-9\. **\*\*FCFS Ordering:\*\*** Waiting-list priority uses server-generated UTC timestamps ascending and a persisted sequence tie-breaker; clients cannot choose priority.
+**Existing members retain their memberships based on attendance performance.**
 
-10\. **\*\*Card Revocation:\*\*** Card tokens cannot authorize a check-in after expiry, revocation, or a change that invalidates their bound allocation/session.
+**New applicants receive available memberships through FCFS.**
 
-11\. **\*\*Event Consistency:\*\*** Domain events are published only for committed changes and consumers must be idempotent.
+## 11.1 Configurable Points Policy
 
+Suggested initial scoring:
 
+| Attendance event | Points |
+|---|---:|
+| On-time arrival | +5 |
+| Arrival within grace period | +2 |
+| Late arrival beyond grace period | 0 |
+| Verified full-session completion | +2 |
+| Unexcused absence | -10 |
+| Approved medical leave | 0 |
+| Approved academic leave | 0 |
+| Cancelled session | 0 |
 
-**---**
+These are suggested defaults, not finalized university policies.
 
+Administrators must be able to configure:
 
+- Points for each event.
+- On-time cutoff.
+- Grace period.
+- Evaluation duration.
+- Minimum retention threshold.
+- Minimum number of eligible sessions.
+- Appeal duration.
 
-**## 22. Backend API Requirements**
+Do not award full-session completion points unless reliable check-out or equivalent verification is implemented.
 
+## 11.2 Point Ledger
 
+Maintain an immutable point transaction ledger.
 
-Versioned REST API base: \`/api/v1\`
+Each transaction includes:
 
-The backend is implemented with **FastAPI** (Python 3.11+). Each service exposes an OpenAPI-compliant interface. Request and response schemas are defined with **Pydantic v2** models. Route-level RBAC is enforced as FastAPI dependency injection.
+- Transaction ID.
+- Student ID.
+- Allocation ID.
+- Attendance record ID.
+- Event type.
+- Points awarded or deducted.
+- Reason.
+- Policy version.
+- Evaluation period.
+- Timestamp.
+- Created by.
+- Idempotency key.
 
-**### Authentication (\`/api/v1/auth\`)**
+Do not simply maintain an editable total points column without transaction history.
 
-\- \`GET /auth/google\` — Initiates Google OAuth 2.0 flow.
+Corrections must use compensating transactions.
 
-\- \`GET /auth/google/callback\` — Handles callback, validates domain, issues session.
+## 11.3 Membership Evaluation
 
-\- \`GET /auth/me\` — Returns authenticated user profile and permissions.
+At the end of each configurable evaluation period:
 
-\- \`POST /auth/logout\` — Revokes session.
+1. Identify active gym members.
+2. Calculate each member's accumulated points.
+3. Exclude approved exemptions and cancelled sessions.
+4. Consider the number of eligible sessions.
+5. Compare the score against the retention policy.
+6. Identify students with insufficient performance.
+7. Generate membership review records.
+8. Notify affected students.
+9. Allow appeals and attendance corrections.
+10. Finalize membership retention or revocation.
 
+Use a normalized scoring method or equivalent fair comparison when students have different numbers of eligible sessions.
 
+Do not automatically penalize newly admitted students for sessions before their membership began.
 
-**### Student Endpoints (\`/api/v1/student\`)**
+## 11.4 Example
 
-\- \`GET /student/profile\` — Student profile and academic info.
+Student A:
 
-\- \`GET /student/dashboard\` — Overview of allocation, attendance, and alerts.
+- 15 on-time arrivals = +75.
+- 3 grace-period arrivals = +6.
+- 2 unexcused absences = -20.
 
-\- \`GET /student/allocation\` — Current active allocation details.
+Total = 61 points.
 
-\- \`GET /student/qr-code\` — Current dynamic QR code payload.
+Student B:
 
-\- \`GET /student/gym-card\` — Digital card details and current QR token for the authenticated student.
+- 5 on-time arrivals = +25.
+- 10 unexcused absences = -100.
 
-\- \`POST /student/photo-change-requests\` — Submit a replacement photograph for administrative review.
+Total = -75 points.
 
-\- \`GET /student/photo-change-requests\` — View own photo-change request history and decisions.
+Student B may become eligible for membership revocation according to the configured retention policy.
 
-\- \`POST /student/registration/photo\` — Upload the initial photograph for the authenticated provisioned student account.
+## 11.5 Vacancy Reallocation
 
-\- \`GET /student/attendance\` — Complete attendance history and stats.
+When a membership is permanently revoked:
 
-\- \`GET /student/attendance/stats\` — Weekly frequency, streaks, and absence status.
+1. Allocation Service releases the occupied capacity.
+2. Retrieve the earliest eligible waiting applicant.
+3. Allocate the available seat atomically.
+4. Update the waiting-list status.
+5. Issue the new member's QR pass.
+6. Notify the new member.
 
-\- \`GET /student/available-slots\` — Search active slots with remaining capacity.
+Do not rank new applicants using previous membership scores.
 
-\- \`GET /student/registration-status\` — Current registration window status.
+## 11.6 Ownership
 
-\- \`GET /student/applications\` — History of slot applications.
+Attendance Service owns:
 
-\- \`POST /student/applications\` — Submit new slot application.
+- Attendance records.
+- Punctuality classification.
+- Point transactions.
+- Attendance scoring policies.
 
-\- \`GET /student/applications/:id/waitlist-position\` — View the student's own current queue status/position.
+Allocation Service owns:
 
-\- \`POST /student/slot-change-requests\` — Request transfer to another slot.
+- Membership retention decisions.
+- Membership review and appeal lifecycle.
+- Membership revocation.
+- FCFS waitlist promotion.
 
-\- \`GET /student/slot-change-requests\` — View transfer request status.
+Notification Service owns:
 
-\- \`GET /student/notifications\` — In-app notifications list.
+- Student alerts.
 
-\- \`PATCH /student/notifications/:id/read\` — Mark notification as read.
+Report Service owns:
 
+- Aggregated attendance and retention reports.
 
+Preserve service boundaries.
 
-**### Staff Endpoints (\`/api/v1/staff\`)**
+---
 
-\- \`POST /staff/attendance/scan\` — Validate QR payload and record attendance.
+# 12. NOTIFICATION SERVICE
 
-\- \`POST /staff/attendance/manual-check-in\` — Authorized manual check-in by AP number.
+Directory: services/notification-service/
 
-\- \`GET /staff/sessions\` — Scheduled sessions for assigned gym.
+Database: gym_notification
 
-\- \`GET /staff/attendance\` — Live attendance records for current session.
+Port: 8006
 
+Implement:
 
+- In-app notifications.
+- Email notifications.
+- Notification templates.
+- Announcements.
+- Read/unread status.
+- Delivery status.
+- Durable delivery jobs.
+- Bounded retries.
+- Deduplication.
 
-**### Administrator Endpoints (\`/api/v1/admin\`)**
+Notification events:
 
-\- \`/admin/students\` — CRUD student records and view individual histories.
+- Slot allocation confirmed.
+- Waiting-list entry created.
+- Waiting-list promotion.
+- Membership cancelled.
+- Points awarded.
+- Points deducted.
+- Low-score warning.
+- Membership review initiated.
+- Appeal deadline approaching.
+- Membership retained.
+- Membership revoked.
+- Gym closure.
+- Complaint status updated.
 
-\- \`/admin/students/:id/photo-change-requests\` — Review and approve/reject photo-change requests with a reason.
+Suggested models:
 
-\- \`/admin/gyms\` — CRUD gym facilities.
+- Notification
+- NotificationTemplate
+- NotificationJob
+- Announcement
 
-\- \`/admin/slots\` — CRUD slots and capacity adjustments.
+Suggested APIs:
 
-\- \`/admin/slot-imports\` — Upload, validate, preview, confirm, and review Excel slot imports and row-level results.
+- POST /notifications
+- GET /notifications/me
+- PATCH /notifications/{id}/read
+- POST /templates
+- POST /announcements
+- GET /announcements/active
 
-\- \`/admin/registration-windows\` — Configure registration windows.
+Use durable job records to avoid losing notifications during service restarts.
 
-\- \`/admin/applications\` — Review and approve/reject new slot applications.
+---
 
-\- \`/admin/waitlists\` — Inspect ordered queues, promotion outcomes, and authorized priority overrides.
+# 13. COMPLAINT SERVICE
 
-\- \`/admin/slot-change-requests\` — Review and approve/reject transfer requests.
+Directory: services/complaint-service/
 
-\- \`/admin/allocations\` — Direct allocation, transfer, termination, and reinstatement.
+Database: gym_complaint
 
-\- \`/admin/attendance\` — Filter, inspect, and correct attendance records.
+Port: 8007
 
-\- \`/admin/absence-policies\` — Configure absence criteria and thresholds.
+Allow students to submit complaints concerning:
 
-\- \`/admin/absence-monitor\` — View at-risk students and process terminations.
+- Broken equipment.
+- Gym cleanliness.
+- Maintenance.
+- Slot disputes.
+- Attendance discrepancies.
+- Staff conduct.
+- Safety concerns.
+- Other feedback.
 
-\- \`/admin/announcements\` — Publish and manage targeted announcements.
+Implement:
 
-\- \`/admin/reports\` — Generate and export reports (CSV/Excel).
+- Complaint creation.
+- Category.
+- Priority.
+- Description.
+- Staff assignment.
+- Threaded comments.
+- Status tracking.
+- Resolution history.
+- Satisfaction feedback.
 
-\- \`/admin/imports\` — Upload and preview student, allocation, and gym-slot imports; confirm valid rows and inspect import history.
+Complaint statuses:
 
-\- \`/admin/audit-logs\` — Query append-only audit trail.
+SUBMITTED → UNDER_REVIEW → IN_PROGRESS → RESOLVED → CLOSED
 
-\- \`/admin/settings\` — Configure campus settings and email domain rules.
+Support rejected complaints with appropriate reasons.
 
+Enforce student ownership and staff authorization.
 
+Protect sensitive complaints from unauthorized access.
 
-**---**
+---
 
+# 14. REPORT SERVICE
 
+Directory: services/report-service/
 
-**## 23. Security and Privacy Requirements**
+Database: gym_report
 
+Port: 8008
 
+Provide administrative analytics and downloadable reports.
 
-\- **\*\*OAuth & Domain Restrictions:\*\*** Strict verification of Google tokens and institutional email domain (\`@srmap.edu.in\`).
+Reports:
 
-\- **\*\*Role-Based Access Control:\*\*** Strict RBAC at every API gateway endpoint.
+- Student allocation roster.
+- Daily attendance report.
+- Weekly attendance report.
+- Monthly attendance report.
+- Gym capacity utilization.
+- Peak-hour analysis.
+- Waiting-list report.
+- Student punctuality report.
+- Membership points report.
+- Low-score membership report.
+- Membership revocation history.
+- Complaint summary.
+- Trainer activity report.
+- Administrative audit logs.
 
-\- **\*\*Data Protection:\*\*** HTTPS encryption in transit; encrypted sensitive fields at rest.
+Support:
 
-\- **\*\*Photo Protection:\*\*** Private object storage, authorization-checked access, short-lived links, and audited administrative access; never expose public permanent photo URLs.
+- CSV export.
+- Excel export where required.
+- Date range filtering.
+- Gym filtering.
+- Slot filtering.
+- Department filtering.
+- Asynchronous report generation.
+- Secure report downloads.
 
-\- **\*\*Injection & Tampering Protection:\*\*** Parameterized queries, ORM validations, rate-limiting on auth and check-in endpoints.
+Retrieve source data through authorized service APIs.
 
-\- **\*\*Student Privacy:\*\*** Profile photos and personal data restricted to authorized staff screens.
+Do not perform cross-database joins.
 
-\- **\*\*QR Token Protection:\*\*** Tokens are opaque, short-lived, revocable, excluded from plaintext logs, and validated against current server records before any action.
+Audit logs must record:
 
-\- **\*\*Event Security:\*\*** Events contain only the minimum necessary data, are authenticated between services, and are protected against replay and unauthorized subscription.
+- Actor.
+- Action.
+- Resource.
+- Previous values.
+- Updated values.
+- Reason.
+- Timestamp.
 
-\- **\*\*Import Protection:\*\*** Excel uploads are size/type constrained, parsed without executing formulas/macros, validated before persistence, and protected from unsafe spreadsheet formula export.
+Use append-only audit records with appropriate access controls.
 
-\- **\*\*Append-only Audit Log:\*\*** System records all administrative actions for transparency.
+---
 
+# 15. API GATEWAY
 
+Directory: gateway/api-gateway/
 
-**---**
+Port: 8000
 
+Implement a central API entry point.
 
+The frontend must not need to know all eight backend service addresses.
 
-**## 24. Non-Functional Requirements**
+Gateway responsibilities:
 
+- Route requests to the correct microservice.
+- Validate request size.
+- Apply rate limiting.
+- Manage CORS.
+- Forward authentication information securely.
+- Add correlation/request IDs.
+- Apply request timeouts.
+- Return consistent error responses.
+- Support health and readiness endpoints.
+- Provide structured access logs.
 
+Use Docker service names for internal communication.
 
-\- **\*\*Performance:\*\*** QR scan verification responds in under 500ms under peak entry load.
+Example:
 
-\- **\*\*Concurrency:\*\*** Database locking prevents race conditions and overallocation when slots have 1 remaining seat.
+Frontend → Gateway → Allocation Service
 
-\- **\*\*Responsiveness:\*\*** Modern, fluid UI optimized for mobile devices (students, staff scanner) and desktop (admin dashboard).
+Never expose internal-only administrative endpoints unnecessarily.
 
-\- **\*\*Reliability:\*\*** Background jobs for absence monitoring and session generation are idempotent.
+Each backend service must still enforce its own authentication and authorization.
 
-\- **\*\*Event Delivery:\*\*** Asynchronous events are durably delivered with retry, deduplication, observable failure handling, and dead-letter recovery.
+---
 
-\- **\*\*File Handling:\*\*** Photo and spreadsheet uploads have configurable size limits, clear validation errors, and controlled retention.
+# 16. BACKGROUND WORKERS
 
-\- **\*\*Auditability:\*\*** Complete history retention with zero silent data loss.
+Directory: workers/background-worker/
 
+Implement reliable scheduled and asynchronous jobs.
 
+Responsibilities:
 
-**---**
+- Generate recurring attendance sessions.
+- Finalize completed sessions.
+- Identify unexcused absences.
+- Calculate attendance point transactions.
+- Run membership evaluation.
+- Process approved membership revocations.
+- Recover incomplete waitlist promotions.
+- Retry failed notifications.
+- Generate scheduled reports.
+- Clean expired QR tokens and sessions where appropriate.
 
+Use durable database job queues or an appropriate Redis-backed job mechanism consistent with the existing architecture.
 
+Jobs must support:
 
-**## 25. Edge Cases & Resilience**
+- Idempotency.
+- Retry limits.
+- Failure tracking.
+- Concurrency protection.
+- Recovery after worker restart.
+- Structured logging.
 
+Avoid duplicate execution when multiple worker instances run simultaneously.
 
+---
 
-\| Edge Case | Expected System Handling |
+# 17. FRONTEND DESIGN
 
-\| :--- | :--- |
+Build a professional, responsive university gym management portal.
 
-\| Student has no allocation | Dashboard displays "Find a Gym Slot"; QR screen indicates unallocated status. |
+## Visual Identity
 
-\| Student requests a slot change while one is already pending | Prevents duplicate pending transfer requests; shows status of active request. |
+Design concept: Tactile University Stationery.
 
-\| Requested slot becomes full before approval | System detects zero capacity upon admin approval, prevents overallocation, and notifies admin. |
+- Collegiate green: #2e4a3e.
+- Warm parchment backgrounds.
+- Zilla Slab typography for headings.
+- Clean readable body typography.
+- Ticket-style gym passes.
+- Folder-inspired navigation.
+- Minimal, professional interface.
 
-\| Student submits identical request twice | Idempotency key / active application check blocks duplicate submission. |
+Avoid excessive animations, unnecessary gradients, generic dashboard clutter, and decorative elements that reduce usability.
 
-\| Registration closes while application page is open | Server validates window status upon submit and rejects with clear expiry message. |
+Support desktop, tablet, and mobile.
 
-\| Concurrent requests for last available seat | Database transaction allocates no more than one seat; losing eligible applicants are queued in server-timestamp FCFS order when waitlisting is enabled. |
+## Public Pages
 
-\| Client submits a forged application timestamp | Backend ignores/rejects the supplied value and uses its own UTC timestamp and sequence tie-breaker. |
+- Landing page.
+- About GymSlot.
+- Gym facilities.
+- Gym rules.
+- Frequently asked questions.
+- Google login.
 
-\| A seat opens while a waitlist exists | Earliest eligible entry is promoted atomically; subsequent promotions are retried safely if an event or worker is duplicated. |
+## Student Dashboard
 
-\| A waitlisted student becomes ineligible before promotion | The entry is skipped or removed according to policy with a reason, audit record, and notification; no seat is overallocated. |
+- Student profile.
+- Active membership.
+- Gym name and slot timing.
+- Digital QR pass.
+- Current points.
+- Attendance percentage.
+- Points history.
+- Membership retention status.
+- Slot browser.
+- Waiting-list position.
+- Transfer requests.
+- Attendance history.
+- Exemption requests.
+- Membership appeals.
+- Notifications.
+- Complaints.
 
-\| Invalid or duplicate rows appear in an Excel slot upload | Preview reports row-specific errors; only confirmed valid rows are imported, and no row is silently altered. |
+## Trainer Dashboard
 
-\| An import is retried after a timeout | Idempotency and duplicate detection prevent duplicate slots; the operator can inspect the persisted import result. |
+- Assigned gym.
+- Today's schedule.
+- QR camera scanner.
+- Student verification card.
+- Student photo and registration number.
+- Manual attendance desk.
+- Live attendance roster.
+- Attendance corrections.
+- Session summary.
 
-\| Photograph change request is pending or rejected | The currently approved photo remains displayed until an authorized administrator approves the replacement. |
+## Admin Dashboard
 
-\| Private photo URL or image is requested by an unauthorized user | The request is denied; private storage remains inaccessible and the event is logged where appropriate. |
+- Total registered students.
+- Active memberships.
+- Available capacity.
+- Waiting-list count.
+- Daily attendance.
+- Gym utilization.
+- Low-scoring students.
+- Membership review queue.
+- Pending appeals.
+- Gym management.
+- Slot configuration.
+- Trainer management.
+- Registration windows.
+- Points policy configuration.
+- Bulk student import.
+- Complaints management.
+- Report generation.
+- Audit logs.
 
-\| QR token is expired, revoked, replayed, or bound to a former allocation | Scanner rejects it and returns a specific safe outcome without exposing personal information. |
+Implement loading, empty, error, and success states.
 
-\| Student scans multiple times in one session | Second scan rejected with \`ALREADY_CHECKED_IN\` displaying original check-in timestamp. |
+Use real backend APIs. Do not present hardcoded dashboard statistics as live data.
 
-\| Camera permission denied on staff device | Staff can toggle to authorized manual AP number search with audit logging. |
+---
 
-\| Gym closed or holiday declared | Session is flagged as \`CANCELLED\`; students are not penalized for absence. |
+# 18. DOCKER AND CONTAINERIZATION
 
+Create an independent Dockerfile for every backend microservice.
 
+Each Dockerfile must:
 
-**---**
+- Use an appropriate Python base image.
+- Install pinned dependencies.
+- Copy application source code.
+- Use efficient image layers.
+- Run as a non-root user.
+- Start FastAPI using Uvicorn.
+- Expose internal port 8000.
+- Support health checks.
+- Avoid embedding credentials.
 
+Create Dockerfiles for the API Gateway, frontend deployment and background worker where applicable.
 
+Create docker-compose.yml defining:
 
-**## 26. Recommended Development Phases**
+- PostgreSQL 16.
+- Redis 7.
+- Eight backend microservices.
+- API Gateway.
+- Background worker.
+- Frontend, where appropriate.
+- Internal networking.
+- Persistent volumes.
+- Environment configuration.
+- Health checks.
+- Startup dependencies.
 
+Use Docker DNS names for service communication.
 
+Do not use localhost for communication between containers.
 
-**### Phase 1 — Foundation**
+Create:
 
-\- PostgreSQL 15+ schema setup with **SQLAlchemy 2.x (async) and Alembic** migrations (one database per service).
+- .dockerignore
+- .gitignore
+- .env.example
 
-\- FastAPI microservice scaffold for each service (Identity, Student, Slot, Allocation, Attendance, Notification, Complaint, Report).
+Never commit the actual .env file or credentials.
 
-\- Google OAuth 2.0 with college email domain validation.
+Support:
 
-\- Provisioned student accounts, private photograph storage (S3-compatible), and photo-change approval workflow.
+docker compose config
 
-\- RBAC middleware (\`STUDENT\`, \`TRAINER\`, \`ADMIN\`, \`SUPER_ADMIN\`) enforced as FastAPI dependencies.
+docker compose build
 
-\- Gym facilities and slot management (including \`slot_schedules\` for recurrence).
+docker compose up -d
 
-\- Excel slot-import validation using openpyxl, preview, confirmation, and import history.
+docker compose ps
 
-\- Bulk student/allocation data import with CSV/Excel validation.
+docker compose logs
 
+Verify that all images actually build and all required containers start successfully.
 
+---
 
-**### Phase 2 — Student Portal & Slot Transfer Requests**
+# 19. DATABASE MIGRATIONS
 
-\- Responsive student dashboard.
+Create a PostgreSQL initialization script for all eight service databases.
 
-\- Active allocation display and slot search.
+Each service must maintain independent Alembic migrations.
 
-\- Registration window engine.
+Verify:
 
-\- New slot application workflow.
+- UUID types.
+- PostgreSQL ENUM types.
+- Unique constraints.
+- Local foreign keys.
+- Appropriate indexes.
+- Timezone-aware timestamps.
+- Transaction behavior.
+- Migration revision history.
 
-\- Transactional capacity enforcement and strict server-timestamp FCFS waiting lists.
+Run real PostgreSQL migrations using:
 
-\- **\*\*Change Gym Slot\*\*** transfer request engine (Option A admin approval and Option B atomic swap).
+alembic upgrade head
 
+Do not use SQLite as a substitute for PostgreSQL migration verification.
 
+Do not delete existing database volumes or production data.
 
-**### Phase 3 — QR Attendance System**
+---
 
-\- Digital gym card and short-lived opaque QR token generation/revocation.
+# 20. PROJECT DIRECTORY STRUCTURE
 
-\- In-browser mobile camera scanner for staff (\`html5-qrcode\`).
+Gym-allocation/
+    database/
+        init/
+            create-databases.sql
+    docs/
+    frontend/
+        src/
+            components/
+            pages/
+            stores/
+            hooks/
+            lib/
+            types/
+            styles/
+    gateway/
+        api-gateway/
+    infrastructure/
+    services/
+        identity-service/
+        student-service/
+        slot-service/
+        allocation-service/
+        attendance-service/
+        notification-service/
+        complaint-service/
+        report-service/
+    workers/
+        background-worker/
+    tests/
+        integration/
+        e2e/
+        load/
+    .dockerignore
+    .gitignore
+    .env.example
+    docker-compose.yml
+    README.md
+    REQUIREMENTS.md
+    system-architecture.md
+    03-database.md
 
-\- Server-side multi-point validation and duplicate prevention.
+Each backend service should follow a consistent structure:
 
-\- Identity photo verification and manual AP search fallback.
+    app/
+        main.py
+        config.py
+        database.py
+        models/
+        schemas/
+        repositories/
+        services/
+        api/
+        exceptions/
+        clients/
+    migrations/
+    tests/
+    Dockerfile
+    requirements.txt
+    alembic.ini
+    .env.example
+    README.md
 
-\- Attendance history and correction logs.
+Adapt the structure to existing repository conventions rather than creating duplicate implementations.
 
+---
 
+# 21. SECURITY REQUIREMENTS
 
-**### Phase 4 — Absence Monitoring & Automation**
+Implement:
 
-\- Configurable absence policy engine.
+- Google OAuth authentication.
+- JWT validation.
+- RBAC.
+- Secure session revocation.
+- Server-side input validation.
+- SQL injection prevention.
+- CSRF protection where applicable.
+- XSS prevention.
+- Rate limiting.
+- QR token replay prevention.
+- Student data access restrictions.
+- Secure secret management.
+- Restricted CORS.
+- Audit logging.
+- HTTPS in production.
+- Secure file upload validation.
+- Least-privilege database permissions.
+- Service-to-service authentication.
 
-\- Scheduled evaluation jobs (daily/weekly cron).
+Never expose:
 
-\- Warning notifications and termination candidates.
+- Database credentials.
+- JWT signing secrets.
+- OAuth client secrets.
+- Refresh tokens.
+- Sensitive student information.
 
-\- Transactional capacity release upon termination.
+Do not log sensitive tokens or personal data unnecessarily.
 
-\- Approved exemptions handling.
+---
 
+# 22. TESTING REQUIREMENTS
 
+## Unit Tests
 
-**### Phase 5 — Administration, Analytics & Launch**
+Test business logic independently.
 
-\- Sports admin dashboard with live metrics.
+## API Tests
 
-\- CSV/Excel report exports.
+Test endpoints, validation, authentication, authorization, and error responses.
 
-\- Audit logging across all sensitive actions.
+## PostgreSQL Integration Tests
 
-\- In-app notification center and announcements.
+Verify:
 
-\- Pilot deployment with SRM University-AP Sports Department.
+- Real migrations.
+- Database constraints.
+- Transactions.
+- Row-level locking.
+- Concurrent allocation.
+- Atomic waitlist promotion.
+- Duplicate attendance prevention.
 
+## End-to-End Tests
 
+Test the complete student workflow:
 
-**---**
+Google login → Student profile → Slot browsing → FCFS booking → QR pass → Trainer scan → Attendance → Points calculation → Membership evaluation.
 
+Also test:
 
+- Slot cancellation.
+- Waitlist promotion.
+- Membership revocation.
+- Appeals.
+- Approved exemptions.
+- Complaint resolution.
+- Report generation.
+- Notification delivery.
 
-**## 27. Acceptance Criteria**
+## Concurrency Tests
 
+Simulate:
 
+- 100 simultaneous booking requests.
+- 500 simultaneous booking requests.
+- 1,000 simultaneous booking requests, if infrastructure permits.
+- Multiple students requesting the final available seat.
+- Concurrent cancellations.
+- Concurrent waitlist promotions.
+- Duplicate QR scans.
+- Duplicate point transactions.
 
-GymSlot is ready for pilot deployment when:
+Measure:
 
-1\. Authorized users can provision student accounts with all required identity, contact, academic, photograph, and status fields; students can authenticate only after their provisioned identity is matched through verified college Google OAuth.
+- Successful requests.
+- Failed requests.
+- Average response time.
+- P95 latency.
+- Throughput.
+- Database contention.
+- Overbooking count.
+- FCFS ordering violations.
 
-2\. Students can view current allocations, search eligible slots, and access a digital card containing the approved photo, ID, name, QR, slot schedule, and allocation status.
+Do not fabricate performance numbers.
 
-3\. Student photograph replacements remain pending until an authorized administrator approves them; approval/rejection and access are auditable.
+Overbooking count must remain zero.
 
-4\. Students can submit slot-change transfer requests without losing their active allocation until approved.
+---
 
-5\. Slot capacity is strictly enforced with zero overallocation under concurrent requests.
+# 23. OBSERVABILITY
 
-6\. Eligible full-slot applications enter a strict FCFS waiting list ordered by backend UTC timestamp and deterministic sequence; clients cannot submit or alter priority timestamps.
+Implement:
 
-7\. Dynamic QR codes contain only an opaque, short-lived token; allocation changes revoke ineligible tokens, and scanners validate against current server state.
+- Structured application logs.
+- Request correlation IDs.
+- Service health endpoints.
+- Readiness checks.
+- Error tracking.
+- API latency metrics.
+- Database connection monitoring.
+- Background job failure monitoring.
 
-8\. Attendance scanner validates QR tokens against backend allocations and prevents duplicate check-ins; authorized manual AP number check-in works with audit logging.
+Prometheus and Grafana may be introduced as a later observability enhancement.
 
-9\. Administrators can import Excel gym slots after column, date, time, capacity, duplicate, and row validation; they can preview results, confirm valid rows, see rejected rows, and retrieve import history.
+Do not add unnecessary infrastructure before the core system is working.
 
-10\. Absence policies, registration windows, and waitlist behavior can be configured by administrators without code changes.
+---
 
-11\. Microservices publish durable, versioned domain events only after authoritative changes commit; consumers safely handle retries and duplicates.
+# 24. DEVELOPMENT ROADMAP
 
-12\. All administrative account, photo, import, queue, allocation, termination, and attendance decisions are recorded in append-only audit logs.
+Complete the project in controlled phases.
+
+Phase 0 — Repository inspection and architecture planning.
+
+Phase 1 — PostgreSQL, Redis, Docker and database infrastructure.
+
+Phase 2 — Identity Service.
+
+Phase 3 — Student Service.
+
+Phase 4 — Slot Service.
+
+Phase 5 — Allocation Service and FCFS concurrency protection.
+
+Phase 6 — Attendance Service and QR verification.
+
+Phase 7 — Points engine and membership retention.
+
+Phase 8 — Notification Service.
+
+Phase 9 — Complaint Service.
+
+Phase 10 — Report Service.
+
+Phase 11 — API Gateway.
+
+Phase 12 — Background workers.
+
+Phase 13 — React frontend and all user dashboards.
+
+Phase 14 — Real PostgreSQL and Docker integration.
+
+Phase 15 — End-to-end testing, concurrency testing and security review.
+
+Phase 16 — Deployment documentation and production readiness review.
+
+For an existing repository, identify completed phases and skip verified work.
+
+Do not assume that a feature is complete merely because its directory or Dockerfile exists.
+
+---
+
+# 25. EXECUTION RULES
+
+Before implementation:
+
+1. Inspect the repository.
+2. Read all existing requirements and architecture documents.
+3. Review Git status and recent commits.
+4. Identify implemented, partially implemented and missing features.
+5. Identify existing tests.
+6. Identify security and architecture inconsistencies.
+7. Produce a phased implementation plan.
+8. Start with the first incomplete dependency.
+
+During implementation:
+
+- Do not rewrite working services unnecessarily.
+- Do not introduce duplicate models or APIs.
+- Do not change architecture without documenting the reason.
+- Do not use placeholder implementations for critical functionality.
+- Do not silently replace real APIs with mock data.
+- Do not skip database migrations.
+- Do not skip tests.
+- Do not claim unexecuted tests passed.
+- Do not commit secrets.
+- Do not delete existing data.
+- Do not push changes without explicit authorization.
+- Stop destructive operations and request approval.
+- Use bounded command timeouts.
+- Investigate commands that stop producing output.
+- Do not repeatedly rerun already verified tests without a reason.
+
+At the end of every phase:
+
+- List files created.
+- List files modified.
+- Explain functionality implemented.
+- Explain architectural decisions.
+- Report actual test results.
+- Identify known limitations.
+- Identify remaining work.
+
+Maintain docs/PROJECT-PROGRESS.md as the development progresses.
+
+---
+
+# 26. FINAL DELIVERABLES
+
+Deliver:
+
+1. Complete React frontend.
+2. Eight functional backend microservices.
+3. Eight service-owned PostgreSQL databases.
+4. Redis infrastructure.
+5. Dockerfiles.
+6. Docker Compose configuration.
+7. API Gateway.
+8. Background workers.
+9. Google OAuth authentication.
+10. FCFS allocation and waiting-list system.
+11. Secure QR attendance system.
+12. Points-based membership retention system.
+13. Notification system.
+14. Complaint management.
+15. Administrative reports.
+16. Alembic migrations.
+17. Automated tests.
+18. PostgreSQL concurrency test results.
+19. API documentation.
+20. Architecture documentation.
+21. Deployment instructions.
+22. Security verification report.
+23. Production integration report.
+
+---
+
+# 27. DEFINITION OF DONE
+
+The application is considered complete only when:
+
+- All required Docker images build.
+- All required containers start successfully.
+- PostgreSQL and Redis are healthy.
+- All eight database migrations execute successfully.
+- All backend services communicate through real REST APIs.
+- Authentication and authorization work.
+- Students can reserve slots using FCFS.
+- Concurrent requests cannot cause overbooking.
+- QR passes are securely generated and verified.
+- Attendance is recorded correctly.
+- Points are calculated without duplicate transactions.
+- Membership evaluations follow configurable policies.
+- Approved revocations release capacity.
+- New applicants receive vacant slots through FCFS.
+- Notifications are delivered through configured channels.
+- Admins can manage the entire gym operation.
+- Reports contain real operational data.
+- Frontend pages use actual backend APIs.
+- Automated and integration tests pass.
+- Remaining limitations are explicitly documented.
+
+FINAL INSTRUCTION:
+
+Build GymSlot as a reliable university gym management platform, not merely a collection of microservices.
+
+Prioritize business correctness, security, fairness, maintainability, and actual working functionality over unnecessary technical complexity.
+
+Begin by inspecting the repository and generating a detailed implementation plan. Then execute the plan phase by phase, verify each milestone, and continue until all feasible requirements are implemented.
+
+Do not fabricate completion status. If a task is blocked by missing credentials, infrastructure, permissions, or external dependencies, document the blocker clearly and continue with independent tasks.

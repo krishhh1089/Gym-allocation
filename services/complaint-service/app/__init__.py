@@ -1,1 +1,0 @@
-"""GymSlot Complaint Service package."""

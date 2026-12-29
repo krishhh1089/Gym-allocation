@@ -1,95 +1,89 @@
-"""
-FastAPI application entry-point for the GymSlot Complaint Service.
-"""
-
-from contextlib import asynccontextmanager
-
-from fastapi import FastAPI, Request, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-
-from app.api.complaints import router as complaints_router
-from app.config import settings
+from common.core import *
+from typing import Literal
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """
-    Startup: verify DB connection.
-    Shutdown: dispose the database engine connection pool.
-    """
-    from sqlalchemy import text
-    from app.database import engine
+class Ticket(BaseModel):
+    category: str = Field(min_length=2, max_length=80)
+    priority: Literal["LOW", "NORMAL", "HIGH"] = "NORMAL"
+    description: str = Field(min_length=5, max_length=4000)
 
-    try:
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-    except Exception as exc:
-        import logging
-        logging.getLogger(__name__).warning(
-            f"Database connection check failed at startup: {exc}"
+
+@app.post("/complaints")
+async def submit(x: Ticket, u=roles("STUDENT", "TRAINER"), d=D):
+    return (
+        await add(d, "ticket", dict(x.model_dump(), status="SUBMITTED"), owner=u["id"])
+    ).view()
+
+
+async def access(d, id, u):
+    t = await get(d, "ticket", id)
+    check(t.owner_id == u["id"] or u["role"] in ("ADMIN", "SUPER_ADMIN"))
+    return t
+
+
+@app.get("/complaints")
+async def tickets(u=U, d=D):
+    owner = None if u["role"] in ("ADMIN", "SUPER_ADMIN") else u["id"]
+    return [
+        dict(
+            t.view(), comments=[c.view() for c in await rows(d, "comment", parent=t.id)]
         )
-
-    yield  # application runs
-
-    await engine.dispose()
+        for t in await rows(d, "ticket", owner=owner)
+    ]
 
 
-def create_app() -> FastAPI:
-    app = FastAPI(
-        title="GymSlot — Complaint Service",
-        description=(
-            "Manages formal student complaints, staff resolution notes, threaded comments, "
-            "and in-app operational support triage requests."
-        ),
-        version=settings.service_version,
-        docs_url="/docs" if settings.is_development else None,
-        redoc_url="/redoc" if settings.is_development else None,
-        lifespan=lifespan,
+class Comment(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/complaints/{id}/comments")
+async def comment(id: UUID, x: Comment, u=U, d=D):
+    t = await access(d, id, u)
+    return (await add(d, "comment", x.model_dump(), owner=u["id"], parent=t.id)).view()
+
+
+@app.patch("/complaints/{id}")
+async def update(
+    id: UUID, status: str, reason: str, staff: UUID | None = None, u=A, d=D
+):
+    await lock(d, id)
+    t = await access(d, id, u)
+    states = ["SUBMITTED", "UNDER_REVIEW", "IN_PROGRESS", "RESOLVED", "CLOSED"]
+    old = t.data["status"]
+    check(
+        reason.strip()
+        and old in states[:-1]
+        and status in (states[states.index(old) + 1], "REJECTED"),
+        "Invalid transition",
+        409,
     )
-
-    # ── CORS ──────────────────────────────────────────────────────────────────
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"] if settings.is_development else settings.allowed_origins_list,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+    if staff:
+        account = await call("identity", f"internal/user/{staff}")
+        check(account["role"] in ("ADMIN", "SUPER_ADMIN") and account["active"])
+        t.change(staff=str(staff))
+    t.change(status=status)
+    await add(
+        d, "comment", dict(message=reason, status=status), owner=u["id"], parent=t.id
     )
-
-    # ── Routers (both root and /api/v1) ────────────────────────────────────────
-    app.include_router(complaints_router)
-    app.include_router(complaints_router, prefix="/api/v1")
-
-    # ── Global exception handler ──────────────────────────────────────────────
-    @app.exception_handler(Exception)
-    async def unhandled_exception_handler(request: Request, exc: Exception):
-        return JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"detail": "An unexpected error occurred. Please try again later."},
-        )
-
-    # ── Health check ──────────────────────────────────────────────────────────
-    @app.get("/health", tags=["Health"], summary="Service liveness check")
-    async def health():
-        from sqlalchemy import text
-        from app.database import engine
-
-        db_ok = True
-        try:
-            async with engine.connect() as conn:
-                await conn.execute(text("SELECT 1"))
-        except Exception:
-            db_ok = False
-
-        return {
-            "status": "ok",
-            "service": settings.service_name,
-            "version": settings.service_version,
-            "database": "ok" if db_ok else "unavailable",
-        }
-
-    return app
+    await notify(d, t.owner_id, "Complaint " + status)
+    return t.view()
 
 
-app = create_app()
+@app.post("/complaints/{id}/feedback")
+async def rate(id: UUID, rating: int, u=U, d=D):
+    t = await access(d, id, u)
+    check(
+        t.owner_id == u["id"]
+        and t.data["status"] in ("RESOLVED", "CLOSED")
+        and 1 <= rating <= 5
+    )
+    t.change(rating=rating)
+    return t.view()
+
+
+@app.get("/internal/export", dependencies=[I])
+async def export(d=D):
+    return [
+        dict(category=t.data["category"], status=t.data["status"], created=t.created)
+        for t in await rows(d, "ticket")
+    ]

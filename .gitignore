@@ -1,33 +1,14 @@
-# Environment
 .env
-
-# Python
-__pycache__/
-*.py[cod]
+.env.*
+!.env.example
+*.pem
+*.key
+.ruff_cache/
 .venv/
-venv/
-
-# IDE
-.vscode/
-.idea/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Logs
+__pycache__/
+node_modules/
+dist/
+.pytest_cache/
 *.log
 
-# Test/cache
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Node
-node_modules/
-.next/
-dist/
-
-#frontend
-.taste-skill
-.agents
+.pg*/

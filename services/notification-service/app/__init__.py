@@ -1,1 +1,0 @@
-"""GymSlot Notification Service package."""

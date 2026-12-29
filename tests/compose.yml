@@ -1,0 +1,42 @@
+services:
+  migrate:
+    image: gymslot-migrate:latest
+  identity:
+    image: gymslot-identity:latest
+    ports: !reset []
+    environment:
+      TEST_RUN: isolated
+      QA_WORKER_TOKEN: ${PEER_WORKER}
+      GOOGLE_ID: ""
+      GOOGLE_SECRET: ""
+      BOOTSTRAP_EMAIL: ""
+  student:
+    image: gymslot-student:latest
+    ports: !reset []
+  slot:
+    image: gymslot-slot:latest
+    ports: !reset []
+  allocation:
+    image: gymslot-allocation:latest
+    ports: !reset []
+  attendance:
+    image: gymslot-attendance:latest
+    ports: !reset []
+  notification:
+    environment:
+      SMTP_HOST: ""
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+    image: gymslot-notification:latest
+    ports: !reset []
+  complaint:
+    image: gymslot-complaint:latest
+    ports: !reset []
+  report:
+    image: gymslot-report:latest
+    ports: !reset []
+  gateway:
+    image: gymslot-gateway:latest
+    ports: !reset []
+  worker:
+    image: gymslot-worker:latest

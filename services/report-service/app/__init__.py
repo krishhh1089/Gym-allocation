@@ -1,1 +1,0 @@
-"""GymSlot Report Service package."""
